@@ -16,6 +16,16 @@ class PrefixExecution(ExecutionCase):
                 else:
                     self.send.assert_awaited()
 
+    async def test_every_registered_prefix_alias_invokes_the_canonical_command(self):
+        for name in self.inventory():
+            command = self.bot.get_command(name)
+            for alias in command.aliases:
+                trigger = f"{command.parent.qualified_name} {alias}" if command.parent else alias
+                with self.subTest(command=name, alias=trigger):
+                    fixture = await self.fixture(name)
+                    await self.prefix_command(fixture, name, trigger=trigger)
+                    self.assert_completed(name)
+
     async def test_missing_reason_and_unknown_member(self):
         fixture = await self.fixture("ban")
         await self.prefix_command(fixture, "ban", str(fixture.target.id))

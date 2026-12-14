@@ -21,7 +21,7 @@ from core.deployment import (
     configured_token,
 )
 from core.interactions import CommandTree
-from core.permissions import PermissionManager
+from core.permissions import PermissionManager, invocation_source
 from core.storage import Store
 from core.ui import reply
 
@@ -29,7 +29,8 @@ logger = logging.getLogger("cosmic")
 
 
 async def prefix(bot, message):
-    if message.content.split(maxsplit=1)[:1] == [".config"]:
+    words = message.content.casefold().split(maxsplit=2)
+    if words[:1] == [".config"] or words[:2] == [".role", "setup"]:
         return "."
     if message.guild:
         return await bot.db.get(message.guild.id, "general", "prefix", bot.default_prefix)
@@ -87,6 +88,7 @@ class Cosmic(commands.Bot):
             ctx.channel,
             ctx.command,
             preview=getattr(ctx, "_permission_preview", None),
+            source=invocation_source(ctx),
         )
 
     async def load_project(self):

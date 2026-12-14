@@ -171,7 +171,7 @@ Discord’s standard bot API does not expose members’ invoices or private bill
 | `!delsticker <sticker> <reason>` | `/delsticker` | Native permission | manage_expressions | Delete a sticker from this server. |
 | `!editsnipe` | `/editsnipe` | Native permission | manage_messages | Inspect the last cached change here within one minute. |
 | `!kick <member> <reason>` | `/kick` | Native permission | kick_members | Remove a lower-ranked member from the server. |
-| `!mute <member> <minutes> <reason>` | `/mute` | Native permission | moderate_members | Time out a member for up to 28 days. |
+| `!mute <member> <minutes> <reason>` | `/mute` | Native permission | moderate_members | Time out a member for up to 28 days. Prefix aliases: timeout. |
 | `!nick <member> <nickname> <reason>` | `/nick` | Native permission | manage_nicknames | Set a member's server nickname. |
 | `!nuke <reason>` | `/nuke` | Authority protected | administrator, server owner | Owner only. Replace this text channel with an empty clone. |
 | `!purgebots <amount>` | `/purgebots` | Native permission | manage_messages | Delete recent bot messages. |
@@ -230,6 +230,7 @@ Discord’s standard bot API does not expose members’ invoices or private bill
 | `!role permission <role> <permission> <enabled>` | `/role permission` | Native permission | manage_roles | Edit a single role permission. Elevated grants require the server owner. |
 | `!role preset <role> <"reader"\|"participant"\|"voice"\|"general"\|"moderator">` | `/role preset` | Native permission | manage_roles | Replace base permissions with a general, moderator, or other preset. |
 | `!role remove <member> <role> <reason>` | `/role remove` | Native permission | manage_roles | Remove a server role. |
+| `!role setup` | `/role setup` | Owner recovery | administrator, manage_roles | Configure command and category access, channels, interfaces, and reusable roles. |
 | `!role temp <member> <role> <minutes> <reason>` | `/role temp` | Native permission | manage_roles | Assign a role until its expiration. |
 | `!role unverified <role>` | `/role unverified` | Native permission | administrator, manage_roles | Assign a role for eligible unverified members with confirmation. |
 | `!roleicon <role> <emoji>` | `/roleicon` | Native permission | manage_roles | Set a role's Unicode icon on servers supporting role icons. |

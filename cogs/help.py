@@ -5,16 +5,9 @@ import discord
 from discord.ext import commands
 
 from core.access import gated
+from core.permissions import command_category as category
 from core.permissions import native_permissions
 from core.ui import Pages, pages, reply
-
-
-def category(cmd):
-    explicit = cmd.extras.get("category") or (cmd.root_parent or cmd).extras.get("category")
-    if explicit:
-        return explicit
-    cog = cmd.cog.qualified_name
-    return "Moderation" if cog == "Staff Operations" else cog
 
 
 def details(cmd, prefix):

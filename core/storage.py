@@ -111,6 +111,16 @@ MIGRATIONS.append("""
 """)
 
 
+MIGRATIONS.append("""
+    ALTER TABLE command_permission_rules ADD COLUMN allowed_channels TEXT NOT NULL DEFAULT '[]'
+        CHECK(json_valid(allowed_channels) AND json_type(allowed_channels)='array');
+    ALTER TABLE command_permission_rules ADD COLUMN denied_channels TEXT NOT NULL DEFAULT '[]'
+        CHECK(json_valid(denied_channels) AND json_type(denied_channels)='array');
+    ALTER TABLE command_permission_rules ADD COLUMN prefix_enabled INTEGER CHECK(prefix_enabled IN (0, 1));
+    ALTER TABLE command_permission_rules ADD COLUMN slash_enabled INTEGER CHECK(slash_enabled IN (0, 1));
+""")
+
+
 class Store:
     def __init__(self, path):
         self.path = Path(path)

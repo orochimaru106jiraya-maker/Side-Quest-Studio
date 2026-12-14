@@ -163,6 +163,12 @@ class Management(commands.Cog, name="Server Management"):
         )
         await reply(ctx, "Role updated.")
 
+    @gated("administrator")
+    @role.command(name="setup")
+    async def role_setup(self, ctx):
+        """Configure command and category access, channels, interfaces, and reusable roles."""
+        await self.bot.get_cog("Command Permissions").open_editor(ctx)
+
     @role.command(name="config")
     async def role_config(self, ctx, role: discord.Role):
         """Review general, membership, text, voice and moderation permissions for a role."""

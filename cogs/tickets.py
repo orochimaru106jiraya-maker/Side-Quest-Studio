@@ -417,6 +417,7 @@ class Tickets(commands.Cog):
                     author=interaction.user,
                     channel=interaction.channel,
                     command=self.panel,
+                    interaction=interaction,
                 )
             )
         except commands.CheckFailure:
@@ -703,7 +704,9 @@ class Tickets(commands.Cog):
         try:
             cmd = self.bot.get_command("ticket " + action)
             await self.bot.access(
-                SimpleNamespace(guild=i.guild, author=i.user, channel=i.channel, command=cmd)
+                SimpleNamespace(
+                    guild=i.guild, author=i.user, channel=i.channel, command=cmd, interaction=i
+                )
             )
             if action == "delete":
                 await self.check_delete(i.guild, i.channel, i.user)
@@ -718,6 +721,7 @@ class Tickets(commands.Cog):
                         author=accepted.user,
                         channel=accepted.channel,
                         command=cmd,
+                        interaction=accepted,
                     )
                 )
                 result = await self.act(accepted.guild, accepted.channel, accepted.user, "delete")

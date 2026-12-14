@@ -77,3 +77,14 @@ The candidate loads 17 extensions and 77 slash command roots with SQLite schema 
 | Migration | Back up the policy and ticket database, migrate a staging copy, run preflight, and verify existing policies against prefix and slash commands. Retain the schema-5 backup for rollback to Milestone 3. |
 
 See the [Milestone 4 configuration guide](MILESTONE_4.md) for permission requirements, storage and workflow limitations.
+
+## Milestone 5 rollout
+
+SQLite preflight expects schema version 7. Verify the candidate against a staging copy of the schema-6 database and keep its backup for rollback. Use the dedicated, scoped test app from this runbook for slash command registration.
+
+1. Run `.role setup` under the default prefix and `/role setup`. The prefix command opens a button to launch a private editor. Check that earlier `/commandrole` assignments are present.
+2. Use a disposable role and a read-only command such as `/info ping`. Compare role access, category fallback, and command overrides through prefix and slash dispatch.
+3. Use two disposable text channels and a thread. Confirm that allow lists operate across inherited scopes, a block entry wins, and the interface exclusions affect the intended invocation.
+4. Confirm that an owner can reopen the editor and clear the test overrides. Restart the staging worker and verify that any deliberately retained test rule persists.
+
+[Role and channel configuration guide](COMMAND_PERMISSIONS.md)

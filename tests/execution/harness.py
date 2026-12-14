@@ -327,7 +327,7 @@ class ExecutionCase(unittest.IsolatedAsyncioTestCase):
         await fixture.seed(self.bot, name)
         return fixture
 
-    async def prefix_command(self, fixture, name, arguments=None):
+    async def prefix_command(self, fixture, name, arguments=None, *, trigger=None):
         if arguments is None:
             cmd = self.bot.get_command(name)
             app = self.apps[name]
@@ -354,7 +354,7 @@ class ExecutionCase(unittest.IsolatedAsyncioTestCase):
             arguments = " ".join(args)
         self.bot._connection._emojis[fixture.emoji.id] = fixture.emoji
         self.bot._connection._stickers[fixture.sticker.id] = fixture.sticker
-        msg = fixture.message(self.bot, f"!{name} {arguments}".rstrip())
+        msg = fixture.message(self.bot, f"!{trigger or name} {arguments}".rstrip())
         ctx = await self.bot.get_context(msg)
         await self.bot.invoke(ctx)
         return ctx

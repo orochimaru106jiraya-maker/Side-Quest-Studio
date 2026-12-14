@@ -155,7 +155,7 @@ class Giveaways(commands.Cog):
             "Use a server giveaway button.",
         )
         await self.bot.permissions.check(
-            guild, interaction.user, interaction.channel, self.giveaway
+            guild, interaction.user, interaction.channel, self.giveaway, source="slash"
         )
         async with self.lock(guild.id):
             row = await self.find(guild.id, interaction.message.id)

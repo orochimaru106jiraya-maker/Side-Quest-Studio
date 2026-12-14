@@ -205,6 +205,7 @@ role humans
 role permission
 role preset
 role remove
+role setup
 role temp
 role unverified
 roleicon

@@ -91,7 +91,7 @@ class Moderation(commands.Cog):
         await reply(ctx, f"Kicked {member}.")
 
     @gated("moderate_members")
-    @commands.hybrid_command()
+    @commands.hybrid_command(aliases=["timeout"])
     async def mute(
         self, ctx, member: discord.Member, minutes: commands.Range[int, 1, 40320], *, reason: str
     ):
