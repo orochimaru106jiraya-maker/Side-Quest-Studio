@@ -295,7 +295,7 @@ class ExecutionCase(unittest.IsolatedAsyncioTestCase):
             parameters = list(cmd.clean_params.values())
             args = []
             for i, param in enumerate(app.parameters):
-                if param.required:
+                if param.required or name == "commandrole set" and param.name == "role":
                     value = fixture.argument(name, param)
                     if not isinstance(value, (str, int, bool)):
                         value = value.id
@@ -323,7 +323,7 @@ class ExecutionCase(unittest.IsolatedAsyncioTestCase):
                 values is not None
                 and param.name not in values
                 or values is None
-                and not param.required
+                and not (param.required or name == "commandrole set" and param.name == "role")
             ):
                 continue
             value = fixture.argument(name, param) if values is None else values[param.name]

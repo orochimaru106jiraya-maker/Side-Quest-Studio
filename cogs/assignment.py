@@ -5,6 +5,7 @@ import discord
 from discord.ext import commands
 
 from core.access import gated, require, role_ok, self_role_ok
+from core.permissions import delegated
 from core.ui import card, confirmed, listing, reply
 
 ActivityKind = Literal["playing", "streaming", "listening", "watching", "competing", "custom"]
@@ -351,7 +352,7 @@ class Assignment(commands.Cog, name="Auto Roles"):
     @vanityroles.command(name="show")
     async def vanity_show(self, ctx):
         """Show the configured vanity role and phrase."""
-        await self.vanityroles.callback(self, ctx)
+        await delegated(ctx, self.vanityroles)
 
     @vanityroles.command(name="test")
     async def vanity_test(self, ctx, member: discord.Member):

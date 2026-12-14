@@ -217,58 +217,6 @@ class Staff(commands.Cog, name="Staff Operations"):
             ctx, f"Hierarchy inspection enabled: {enabled}. Role enforcement is always active."
         )
 
-    @gated("administrator")
-    @commands.hybrid_command(extras={"category": "Configuration"})
-    async def commandrole(
-        self, ctx, command: str, role: discord.Role = None, restricted: bool = True
-    ):
-        """Show, add, or remove a command’s required roles. Existing permissions still apply."""
-        require(ctx.author.id == ctx.guild.owner_id, "Server owner required.")
-        command = " ".join(command.removeprefix("/").casefold().split())
-        cmd = next(
-            (
-                c
-                for name in (command, f"utility {command}", f"info {command}")
-                if (c := ctx.bot.get_command(name))
-            ),
-            None,
-        )
-        if cmd is None and " " in command:
-            parent, fallback = command.rsplit(" ", 1)
-            group = ctx.bot.get_command(parent)
-            if getattr(group, "fallback", None) == fallback:
-                cmd = group
-        require(
-            cmd is not None, "Unknown command. Choose its full command name from the suggestions."
-        )
-        db = ctx.bot.db
-        if role is None:
-            lines = []
-            for item in [cmd, *cmd.parents]:
-                roles = await db.get(ctx.guild.id, "command_roles", item.qualified_name, [])
-                names = ", ".join(f"<@&{rid}>" for rid in roles)
-                lines.append(f"`{item.qualified_name}` · {names or 'No extra role required'}")
-            return await listing(ctx, "Command role restrictions", lines)
-        require(
-            role.guild.id == ctx.guild.id and not role.is_default(),
-            "Choose a specific role from this server.",
-        )
-        async with db.lock:
-            roles = set(await db.get(ctx.guild.id, "command_roles", cmd.qualified_name, []))
-            (roles.add if restricted else roles.discard)(role.id)
-            await db.put(ctx.guild.id, "command_roles", cmd.qualified_name, sorted(roles))
-        await reply(ctx, "Command restriction saved.")
-
-    @commandrole.autocomplete("command")
-    async def command_choices(self, interaction: discord.Interaction, current: str):
-        if not interaction.guild or interaction.user.id != interaction.guild.owner_id:
-            return []
-        query = current.lstrip("/").casefold()
-        names = sorted(c.qualified_name for c in self.bot.walk_commands() if not c.hidden)
-        return [
-            discord.app_commands.Choice(name=name, value=name) for name in names if query in name
-        ][:25]
-
 
 async def setup(bot):
     await bot.add_cog(Staff(bot))

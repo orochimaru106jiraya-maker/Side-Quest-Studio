@@ -8,6 +8,7 @@ import discord
 from discord.ext import commands, tasks
 
 from core.access import gated, require
+from core.permissions import delegated
 from core.ui import card, confirmed, listing, reply
 
 log = logging.getLogger(__name__)
@@ -40,7 +41,7 @@ class Notifications(commands.Cog):
     @commands.hybrid_group(invoke_without_command=True, fallback="config")
     async def setnotif(self, ctx):
         """Show configured stream and upload notifications."""
-        await self.list_notifications.callback(self, ctx)
+        await delegated(ctx, self.list_notifications)
 
     async def save(self, ctx, provider, account, channel, title, color):
         regex = r"[a-zA-Z0-9_]{1,25}" if provider == "twitch" else r"UC[A-Za-z0-9_-]{22}"

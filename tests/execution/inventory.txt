@@ -87,6 +87,15 @@ clear reactions
 clearwarns
 clone
 commandrole
+commandrole add
+commandrole defaults
+commandrole disable
+commandrole enable
+commandrole list
+commandrole remove
+commandrole reset
+commandrole set
+commandrole view
 config
 dashboard
 delemoji

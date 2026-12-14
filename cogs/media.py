@@ -2,6 +2,7 @@ import discord
 from discord.ext import commands
 
 from core.access import gated, require
+from core.permissions import delegated
 from core.ui import confirmed, listing, reply
 
 
@@ -13,7 +14,7 @@ class Media(commands.Cog):
     @commands.hybrid_group(invoke_without_command=True, fallback="status")
     async def media(self, ctx):
         """View attachment-only channel rules."""
-        await self.media_config.callback(self, ctx)
+        await delegated(ctx, self.media_config)
 
     @media.command(name="setup")
     async def media_setup(
@@ -56,7 +57,7 @@ class Media(commands.Cog):
     @media.group(name="bypass", invoke_without_command=True, fallback="list")
     async def bypass(self, ctx):
         """Show exempt users and roles."""
-        await self.show.callback(self, ctx)
+        await delegated(ctx, self.show)
 
     @bypass.command(name="show")
     async def show(self, ctx):
@@ -83,7 +84,7 @@ class Media(commands.Cog):
     )
     async def react(self, ctx):
         """Inspect keyword-triggered automatic reactions."""
-        await self.react_list.callback(self, ctx)
+        await delegated(ctx, self.react_list)
 
     @react.command(name="add")
     async def react_add(

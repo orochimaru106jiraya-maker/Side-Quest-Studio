@@ -21,6 +21,7 @@ TABLES = set(SECTION_TABLE.values()) | {
     "ticket_panels",
     "tickets",
     "ticket_transcripts",
+    "command_permission_rules",
 }
 
 

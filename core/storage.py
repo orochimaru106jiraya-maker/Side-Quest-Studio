@@ -68,6 +68,24 @@ MIGRATIONS.append("""
 """)
 
 
+MIGRATIONS.append("""
+    CREATE TABLE command_permission_rules (
+        guild INTEGER NOT NULL,
+        command TEXT NOT NULL,
+        policy TEXT CHECK(policy IN ('native', 'roles', 'administrator', 'owner')),
+        roles TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(roles) AND json_type(roles)='array'),
+        enabled INTEGER CHECK(enabled IN (0, 1)),
+        admin_bypass INTEGER CHECK(admin_bypass IN (0, 1)),
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+        updated_by INTEGER,
+        PRIMARY KEY(guild,command)
+    );
+    INSERT INTO command_permission_rules(guild,command,policy,roles)
+    SELECT guild,key,'roles',value FROM permission_settings
+    WHERE section='command_roles' AND json_array_length(value)>0;
+""")
+
+
 class Store:
     def __init__(self, path):
         self.path = Path(path)

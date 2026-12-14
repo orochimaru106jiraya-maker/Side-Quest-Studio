@@ -1,6 +1,7 @@
 import discord
 from discord.ext import commands
 
+from core.permissions import Rule
 from tests.execution.harness import ExecutionCase
 
 
@@ -10,7 +11,7 @@ class PermissionExecution(ExecutionCase):
             with self.subTest(command=name):
                 fixture = await self.fixture(name)
                 fixture.author.id += 50
-                await self.bot.db.put(fixture.guild.id, "command_roles", name, [42])
+                await self.bot.permissions.save(fixture.guild.id, name, Rule("roles", (42,)), 1)
                 interaction = await self.slash_command(fixture, name)
                 ctx, error = self.command_event("command_error")
                 self.assertIsInstance(error, commands.CheckFailure)
@@ -20,7 +21,7 @@ class PermissionExecution(ExecutionCase):
 
     async def test_owner_bypass_preserves_guild_permission_and_target_checks(self):
         fixture = await self.fixture("ban")
-        await self.bot.db.put(fixture.guild.id, "command_roles", "ban", [42])
+        await self.bot.permissions.save(fixture.guild.id, "ban", Rule("roles", (42,)), 1)
         await self.prefix_command(fixture, "ban")
         self.assert_completed("ban")
         fixture.target.ban.assert_awaited_once()
@@ -41,7 +42,7 @@ class PermissionExecution(ExecutionCase):
 
     async def test_role_rule_is_guild_scoped(self):
         first = await self.fixture("info ping")
-        await self.bot.db.put(first.guild.id, "command_roles", "info", [42])
+        await self.bot.permissions.save(first.guild.id, "info", Rule("roles", (42,)), 1)
         first.author.id += 50
         await self.prefix_command(first, "info ping")
         _, error = self.command_event("command_error")

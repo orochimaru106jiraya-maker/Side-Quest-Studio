@@ -21,6 +21,7 @@ from core.deployment import (
     configured_token,
 )
 from core.interactions import CommandTree
+from core.permissions import PermissionManager
 from core.storage import Store
 from core.ui import reply
 
@@ -53,6 +54,7 @@ class Cosmic(commands.Bot):
             allowed_mentions=discord.AllowedMentions.none(),
         )
         self.db = Store(self.deployment.database)
+        self.permissions = PermissionManager(self)
         self.default_prefix = self.deployment.prefix
         self.zone = self.deployment.timezone
         self.started = monotonic()
@@ -77,56 +79,7 @@ class Cosmic(commands.Bot):
             raise commands.CommandOnCooldown(bucket, retry, commands.BucketType.member)
 
     async def access(self, ctx):
-        if not ctx.guild:
-            raise commands.NoPrivateMessage()
-        cmd = ctx.command
-        for item in [cmd, *cmd.parents]:
-            permission = item.extras.get("permission")
-            if permission and not getattr(ctx.author.guild_permissions, permission):
-                raise commands.MissingPermissions([permission])
-            if permission in {
-                "manage_channels",
-                "manage_messages",
-                "manage_webhooks",
-                "send_tts_messages",
-            } and not getattr(ctx.channel.permissions_for(ctx.author), permission):
-                raise commands.MissingPermissions([permission])
-            roles = await self.db.get(ctx.guild.id, "command_roles", item.qualified_name, [])
-            if (
-                roles
-                and ctx.author.id != ctx.guild.owner_id
-                and not any(r.id in roles for r in ctx.author.roles)
-            ):
-                raise commands.CheckFailure("This command requires a configured staff role.")
-        authority = cmd.extras.get("authority")
-        if authority and ctx.author.id != ctx.guild.owner_id:
-            allowed = False
-            if authority != "server owner":
-                allowed = await self.db.get(ctx.guild.id, "extraowners", ctx.author.id, False)
-            if authority == "emergency authority":
-                role = await self.db.get(ctx.guild.id, "security", "emergency_role")
-                allowed = (
-                    allowed
-                    or any(r.id == role for r in ctx.author.roles)
-                    or await self.db.get(ctx.guild.id, "emergency_staff", ctx.author.id, False)
-                )
-            if not allowed:
-                raise commands.CheckFailure(f"Required authority: {authority}.")
-        if cmd.root_parent:
-            root = cmd.root_parent.name
-        else:
-            root = cmd.name
-        if root not in {
-            "emergency",
-            "emergencyrestore",
-            "emgrestore",
-            "help",
-            "audit",
-            "emergencysituation",
-        } and any(x.extras.get("permission") for x in [cmd, *cmd.parents]):
-            if await self.db.get(ctx.guild.id, "security", "emergency", False):
-                raise commands.CheckFailure("Emergency mode has paused sensitive commands.")
-        return True
+        return await self.permissions.check(ctx.guild, ctx.author, ctx.channel, ctx.command)
 
     async def load_project(self):
         await self.db.open()
@@ -138,7 +91,6 @@ class Cosmic(commands.Bot):
             "server owner": (
                 "nuke",
                 "unbanall",
-                "commandrole",
                 "whitelist",
                 "unwhitelist",
                 "whitelistreset",

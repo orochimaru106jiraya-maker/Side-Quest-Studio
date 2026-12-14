@@ -7,6 +7,7 @@ from discord.ext import commands, tasks
 
 from core.access import gated, require
 from core.math import calculate
+from core.permissions import delegated
 from core.ui import card, listing, reply
 
 
@@ -193,7 +194,7 @@ class Utility(commands.Cog):
     @commands.hybrid_group(invoke_without_command=True, fallback="summary")
     async def info(self, ctx):
         """Inspect server and member information."""
-        await self.serverinfo.callback(self, ctx)
+        await delegated(ctx, self.serverinfo)
 
     @info.command(aliases=["users"])
     async def membercount(self, ctx):
@@ -217,7 +218,7 @@ class Utility(commands.Cog):
     @banner.command(name="user")
     async def user_banner(self, ctx, member: discord.Member):
         """Fetch a user's Discord profile banner."""
-        await self.banner.callback(self, ctx, member)
+        await delegated(ctx, self.banner, member)
 
     @info.command()
     async def servericon(self, ctx):

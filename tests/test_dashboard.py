@@ -8,6 +8,7 @@ import discord
 
 from cogs.administration import SECTIONS, Dashboard
 from cogs.help import visible
+from core.permissions import Rule
 from core.ui import card
 from main import Cosmic
 
@@ -22,10 +23,11 @@ class Navigation(unittest.IsolatedAsyncioTestCase):
                     bot=bot,
                     guild=NS(id=5, owner_id=99),
                     author=user,
+                    channel=NS(permissions_for=lambda _: discord.Permissions.none()),
                     command=bot.get_command("help"),
                     interaction=None,
                 )
-                await bot.db.put(5, "command_roles", "info ping", [7])
+                await bot.permissions.save(5, "info ping", Rule("roles", (7,)), 1)
                 allowed = {c.qualified_name for c in await visible(ctx)}
                 self.assertIn("help", allowed)
                 self.assertNotIn("dashboard", allowed)

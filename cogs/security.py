@@ -7,6 +7,7 @@ from discord.ext import commands
 
 from core.access import DANGEROUS, gated, require
 from core.overwrites import restore, restrict
+from core.permissions import delegated
 from core.ui import confirmed, listing, reply
 
 WATCH = {
@@ -273,7 +274,7 @@ class Security(commands.Cog, name="Anti-Nuke"):
     @extraowner.command(name="view")
     async def extra_view(self, ctx):
         """View configured extra owners."""
-        await self.extraowner.callback(self, ctx)
+        await delegated(ctx, self.extraowner)
 
     @extraowner.command(name="set")
     async def extra_set(self, ctx, member: discord.Member):
@@ -424,7 +425,7 @@ class Security(commands.Cog, name="Anti-Nuke"):
     @commands.hybrid_command(extras={"category": "Security"})
     async def emergencysituation(self, ctx):
         """Read the emergency status and reason."""
-        await self.emergency.callback(self, ctx)
+        await delegated(ctx, self.emergency)
 
 
 async def setup(bot):
