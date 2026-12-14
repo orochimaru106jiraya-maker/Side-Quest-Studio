@@ -137,6 +137,8 @@ class Staff(commands.Cog, name="Staff Operations"):
         await new.send(f"Replacement for #{ctx.channel.name}. Requested by {ctx.author}.")
         await ctx.channel.delete(reason=audit_reason(ctx, reason))
         await record(ctx, "nuke", new.id, reason)
+        if ctx.interaction:
+            await reply(ctx, f"Channel replaced with {new.mention}.")
 
     @gated("manage_roles")
     @commands.hybrid_command(extras={"category": "Role Management"})

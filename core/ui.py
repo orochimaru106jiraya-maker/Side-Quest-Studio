@@ -1,5 +1,9 @@
+import logging
+
 import discord
 from discord.ext import commands
+
+log = logging.getLogger("cosmic")
 
 BRAND = "Cosmic ki baddie"
 
@@ -11,6 +15,9 @@ def card(title, description=None):
 
 
 async def reply(ctx, message=None, **kwargs):
+    if ctx.interaction and ctx.interaction.is_expired():
+        log.warning("Interaction expired before %s could reply", ctx.command)
+        return
     return await ctx.send(message, ephemeral=bool(ctx.interaction), **kwargs)
 
 

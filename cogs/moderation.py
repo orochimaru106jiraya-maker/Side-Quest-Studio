@@ -96,6 +96,9 @@ class Moderation(commands.Cog):
     ):
         """Time out a member for up to 28 days."""
         target_ok(ctx.author, member)
+        require(
+            not member.guild_permissions.administrator, "Discord cannot time out an Administrator."
+        )
         await member.timeout(timedelta(minutes=minutes), reason=audit_reason(ctx, reason))
         await record(ctx, "mute", member.id, reason)
         await reply(ctx, f"Timed out {member} for {minutes} minutes.")
@@ -113,7 +116,13 @@ class Moderation(commands.Cog):
     @commands.hybrid_command()
     async def unban(self, ctx, user_id: str, *, reason: str):
         """Lift a ban by numeric Discord user ID."""
-        user = discord.Object(id=int(user_id))
+        require(
+            user_id.isascii() and user_id.isdecimal() and len(user_id) <= 20,
+            "Enter a numeric Discord user ID.",
+        )
+        snowflake = int(user_id)
+        require(0 < snowflake < 2**64, "Enter a valid Discord user ID.")
+        user = discord.Object(id=snowflake)
         await ctx.guild.unban(user, reason=audit_reason(ctx, reason))
         await record(ctx, "unban", user.id, reason)
         await reply(ctx, "Ban lifted.")

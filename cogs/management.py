@@ -360,6 +360,10 @@ class Management(commands.Cog, name="Server Management"):
         destinations = ctx.guild.text_channels if mass else [ctx.channel]
         if not mass:
             require(
+                isinstance(ctx.channel, discord.abc.GuildChannel),
+                "Run this command in a channel with its own permission overrides.",
+            )
+            require(
                 ctx.channel.permissions_for(ctx.author).manage_roles,
                 "You need Manage Roles in this channel.",
             )
@@ -448,6 +452,10 @@ class Management(commands.Cog, name="Server Management"):
     @commands.hybrid_command()
     async def clone(self, ctx):
         """Clone the settings of this channel."""
+        require(
+            isinstance(ctx.channel, discord.abc.GuildChannel),
+            "Run this command in a server channel outside a thread.",
+        )
         channel = await ctx.channel.clone(reason=audit_reason(ctx, "Clone"))
         await reply(ctx, f"Created {channel.mention}.")
 
@@ -498,7 +506,7 @@ class Management(commands.Cog, name="Server Management"):
         await confirmed(ctx, f"Delete #{channel.name} and its messages permanently?")
         await channel.delete(reason=audit_reason(ctx, reason))
         await record(ctx, "channel delete", channel.id, reason)
-        if channel != ctx.channel:
+        if ctx.interaction or channel != ctx.channel:
             await reply(ctx, "Channel deleted.")
 
 

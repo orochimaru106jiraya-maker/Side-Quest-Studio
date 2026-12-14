@@ -2,6 +2,7 @@ import asyncio
 import fcntl
 import logging
 import os
+import sqlite3
 from pathlib import Path
 from time import monotonic
 from zoneinfo import ZoneInfo
@@ -10,6 +11,7 @@ import discord
 from discord.ext import commands
 from dotenv import load_dotenv
 
+from core.interactions import CommandTree
 from core.storage import Store
 from core.ui import reply
 
@@ -37,6 +39,7 @@ class Cosmic(commands.Bot):
             command_prefix=prefix,
             intents=intents,
             help_command=None,
+            tree_cls=CommandTree,
             proxy=os.getenv("https_proxy") or os.getenv("HTTPS_PROXY"),
             allowed_mentions=discord.AllowedMentions.none(),
         )
@@ -59,8 +62,6 @@ class Cosmic(commands.Bot):
         return ctx
 
     async def rate_limit(self, ctx):
-        if ctx.interaction and not ctx.interaction.response.is_done():
-            await ctx.defer(ephemeral=True)
         bucket = self.limits.get_bucket(ctx.message)
         retry = bucket.update_rate_limit()
         if retry:
@@ -159,11 +160,26 @@ class Cosmic(commands.Bot):
 
     async def setup_hook(self):
         await self.load_project()
-        await self.tree.sync()
-        logger.info("Synchronized %d application command roots.", len(self.tree.get_commands()))
+        logger.info(
+            "Loaded %d extensions and %d command paths.",
+            len(self.extensions),
+            len(list(self.walk_commands())),
+        )
+        try:
+            synced = await self.tree.sync()
+        except discord.Forbidden:
+            logger.error(
+                "Discord refused command synchronization. Check the app’s installation and applications.commands scope."
+            )
+            raise
+        logger.info("Discord synchronized %d global application command roots.", len(synced))
 
     async def on_ready(self):
         logger.info("Connected as %s to %d guilds.", self.user, len(self.guilds))
+        if not self.guilds:
+            logger.warning(
+                "The bot is installed in zero guilds. Check the application ID and Guild Install with bot and applications.commands scopes."
+            )
 
     async def close(self):
         try:
@@ -183,9 +199,8 @@ class Cosmic(commands.Bot):
             None,
         )
         reason = ctx.kwargs.get("reason")
-        await self.db.audit(
-            ctx.guild.id,
-            ctx.author.id,
+        await self.audit_command(
+            ctx,
             "command " + ctx.command.qualified_name,
             target,
             str(reason)[:1000] if reason else None,
@@ -203,6 +218,7 @@ class Cosmic(commands.Bot):
                 commands.UserInputError,
                 commands.CheckFailure,
                 commands.CommandOnCooldown,
+                discord.app_commands.TransformerError,
                 ValueError,
             ),
         ):
@@ -216,15 +232,23 @@ class Cosmic(commands.Bot):
                 exc_info=(type(cause), cause, cause.__traceback__),
             )
             msg = "The operation failed. Check the bot log for details."
-        if ctx.guild and ctx.command:
-            await self.db.audit(
-                ctx.guild.id,
-                ctx.author.id,
-                "failed " + ctx.command.qualified_name,
-                None,
-                type(cause).__name__,
+        try:
+            await reply(ctx, msg[:1900])
+        except discord.HTTPException as exc:
+            logger.warning(
+                "Could not deliver command error for %s (Discord %s)", ctx.command, exc.code
             )
-        await reply(ctx, msg[:1900])
+        finally:
+            if ctx.guild and ctx.command:
+                await self.audit_command(
+                    ctx, "failed " + ctx.command.qualified_name, None, type(cause).__name__
+                )
+
+    async def audit_command(self, ctx, action, target, reason):
+        try:
+            await self.db.audit(ctx.guild.id, ctx.author.id, action, target, reason)
+        except (sqlite3.Error, OSError):
+            logger.exception("Could not write command audit for %s", ctx.command)
 
 
 async def main():
@@ -241,7 +265,17 @@ async def main():
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 raise SystemExit("Another worker holds the database lock.") from None
-            await bot.start(token)
+            try:
+                await bot.start(token)
+            except discord.LoginFailure:
+                raise SystemExit(
+                    "Discord rejected DISCORD_TOKEN. Check the bot token on the host."
+                ) from None
+            except discord.PrivilegedIntentsRequired:
+                raise SystemExit(
+                    "Discord refused a privileged intent. Enable Server Members and Message Content in "
+                    "the Developer Portal, and enable Presence if ENABLE_PRESENCES is true."
+                ) from None
 
 
 if __name__ == "__main__":

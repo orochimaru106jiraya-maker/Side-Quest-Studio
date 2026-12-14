@@ -116,7 +116,7 @@ class Utility(commands.Cog):
         require(
             2 <= len(choices) <= 10
             and all(0 < len(s) <= 55 for s in choices)
-            and len(question) <= 300,
+            and 1 <= len(question.strip()) <= 300,
             "Use 2–10 short choices and a short question.",
         )
         poll = discord.Poll(question=question, duration=timedelta(hours=24))
