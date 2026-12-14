@@ -7,3 +7,5 @@
 5. Enable Discord intents and stop any worker on another host. Start the server and inspect the console for command synchronization and gateway readiness. Run `/help`, set a prefix, restart, and check the saved prefix and ticket panels.
 6. Export SQLite snapshots regularly and download backups and transcripts to independent private storage. Panel reinstall operations can remove server files.
 
+
+Use the [deployment readiness runbook](DEPLOYMENT_READINESS.md) for preflight and dedicated test-guild setup. Startup inspects the existing command registrations by default. Guild or global synchronization requires an explicit approved mode.

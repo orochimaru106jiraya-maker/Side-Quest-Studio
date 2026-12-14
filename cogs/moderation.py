@@ -1,5 +1,6 @@
 from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
+from typing import Literal
 
 import discord
 from discord.ext import commands
@@ -90,12 +91,15 @@ class Moderation(commands.Cog):
         await reply(ctx, f"Kicked {member}.")
 
     @gated("moderate_members")
-    @commands.hybrid_command()
+    @commands.hybrid_command(aliases=["timeout"])
     async def mute(
         self, ctx, member: discord.Member, minutes: commands.Range[int, 1, 40320], *, reason: str
     ):
         """Time out a member for up to 28 days."""
         target_ok(ctx.author, member)
+        require(
+            not member.guild_permissions.administrator, "Discord cannot time out an Administrator."
+        )
         await member.timeout(timedelta(minutes=minutes), reason=audit_reason(ctx, reason))
         await record(ctx, "mute", member.id, reason)
         await reply(ctx, f"Timed out {member} for {minutes} minutes.")
@@ -113,7 +117,13 @@ class Moderation(commands.Cog):
     @commands.hybrid_command()
     async def unban(self, ctx, user_id: str, *, reason: str):
         """Lift a ban by numeric Discord user ID."""
-        user = discord.Object(id=int(user_id))
+        require(
+            user_id.isascii() and user_id.isdecimal() and len(user_id) <= 20,
+            "Enter a numeric Discord user ID.",
+        )
+        snowflake = int(user_id)
+        require(0 < snowflake < 2**64, "Enter a valid Discord user ID.")
+        user = discord.Object(id=snowflake)
         await ctx.guild.unban(user, reason=audit_reason(ctx, reason))
         await record(ctx, "unban", user.id, reason)
         await reply(ctx, "Ban lifted.")
@@ -159,14 +169,44 @@ class Moderation(commands.Cog):
 
     @gated("view_audit_log")
     @commands.hybrid_command()
-    async def audit(self, ctx, member: discord.Member = None):
-        """Browse recent moderation and command history, optionally for one member."""
-        rows = await ctx.bot.db.rows(
-            "SELECT * FROM history WHERE guild=? AND (? IS NULL OR target=?) ORDER BY id DESC LIMIT 300",
-            ctx.guild.id,
-            member and member.id,
-            member and member.id,
-        )
+    async def audit(
+        self,
+        ctx,
+        member: discord.Member = None,
+        category: Literal["all", "moderation", "warnings", "commands"] = "all",
+        limit: commands.Range[int, 1, 300] = 300,
+    ):
+        """Browse server history or active warnings. Filter by member and category."""
+        guild_id = ctx.guild.id
+        target = member and member.id
+        if category == "warnings":
+            rows = await ctx.bot.db.rows(
+                "SELECT id,at,actor,member AS target,reason,'warning' AS action FROM warnings "
+                "WHERE guild=? AND (? IS NULL OR member=?) ORDER BY id DESC LIMIT ?",
+                guild_id,
+                target,
+                target,
+                limit,
+            )
+        else:
+            condition = {
+                "all": "",
+                "commands": " AND (action LIKE 'command %' OR action LIKE 'failed %')",
+                "moderation": (
+                    " AND action IN ('ban','kick','mute','unmute','unban','unbanall','warn',"
+                    "'clearwarns','nick','purge','clear reactions','automod')"
+                ),
+            }[category]
+            rows = await ctx.bot.db.rows(
+                "SELECT id,at,action,actor,target,reason FROM history "
+                "WHERE guild=? AND (? IS NULL OR target=?)"
+                + condition
+                + " ORDER BY id DESC LIMIT ?",
+                guild_id,
+                target,
+                target,
+                limit,
+            )
 
         def local(utc):
             return (
@@ -178,9 +218,10 @@ class Moderation(commands.Cog):
 
         await listing(
             ctx,
-            "Server audit",
+            "Active warnings" if category == "warnings" else "Server audit",
             [
-                f"{local(r['at'])} · {r['action']} · actor {r['actor']} · {r['target'] or ''} {r['reason'] or ''}"
+                f"#{r['id']} · {local(r['at'])} · {r['action']} · actor {r['actor'] or 'bot'}"
+                f" · target {r['target'] or '—'}\n{r['reason'] or 'No reason recorded.'}"
                 for r in rows
             ],
         )

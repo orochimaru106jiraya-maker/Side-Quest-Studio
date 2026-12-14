@@ -68,6 +68,59 @@ MIGRATIONS.append("""
 """)
 
 
+MIGRATIONS.append("""
+    CREATE TABLE command_permission_rules (
+        guild INTEGER NOT NULL,
+        command TEXT NOT NULL,
+        policy TEXT CHECK(policy IN ('native', 'roles', 'administrator', 'owner')),
+        roles TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(roles) AND json_type(roles)='array'),
+        enabled INTEGER CHECK(enabled IN (0, 1)),
+        admin_bypass INTEGER CHECK(admin_bypass IN (0, 1)),
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+        updated_by INTEGER,
+        PRIMARY KEY(guild,command)
+    );
+    INSERT INTO command_permission_rules(guild,command,policy,roles)
+    SELECT guild,key,'roles',value FROM permission_settings
+    WHERE section='command_roles' AND json_array_length(value)>0;
+""")
+
+
+MIGRATIONS.append("""
+    CREATE INDEX warnings_guild_member ON warnings(guild,member,id);
+    CREATE TABLE voice_rooms (
+        channel INTEGER PRIMARY KEY, guild INTEGER NOT NULL, owner INTEGER NOT NULL,
+        private_base TEXT CHECK(private_base IS NULL OR json_valid(private_base))
+    );
+    CREATE INDEX voice_rooms_guild ON voice_rooms(guild);
+    CREATE TABLE giveaways (
+        message INTEGER PRIMARY KEY, guild INTEGER NOT NULL, channel INTEGER NOT NULL,
+        host INTEGER NOT NULL, prize TEXT NOT NULL, ends INTEGER NOT NULL,
+        winner_count INTEGER NOT NULL CHECK(winner_count BETWEEN 1 AND 10),
+        closed INTEGER NOT NULL DEFAULT 0 CHECK(closed IN (0,1)),
+        draws TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(draws) AND json_type(draws)='array'),
+        publish_after INTEGER
+    );
+    CREATE INDEX giveaways_due ON giveaways(closed,ends);
+    CREATE INDEX giveaways_publish ON giveaways(publish_after) WHERE publish_after IS NOT NULL;
+    CREATE TABLE giveaway_entries (
+        message INTEGER NOT NULL REFERENCES giveaways(message) ON DELETE CASCADE,
+        member INTEGER NOT NULL,
+        PRIMARY KEY(message,member)
+    );
+""")
+
+
+MIGRATIONS.append("""
+    ALTER TABLE command_permission_rules ADD COLUMN allowed_channels TEXT NOT NULL DEFAULT '[]'
+        CHECK(json_valid(allowed_channels) AND json_type(allowed_channels)='array');
+    ALTER TABLE command_permission_rules ADD COLUMN denied_channels TEXT NOT NULL DEFAULT '[]'
+        CHECK(json_valid(denied_channels) AND json_type(denied_channels)='array');
+    ALTER TABLE command_permission_rules ADD COLUMN prefix_enabled INTEGER CHECK(prefix_enabled IN (0, 1));
+    ALTER TABLE command_permission_rules ADD COLUMN slash_enabled INTEGER CHECK(slash_enabled IN (0, 1));
+""")
+
+
 class Store:
     def __init__(self, path):
         self.path = Path(path)
@@ -131,13 +184,22 @@ class Store:
         return json.loads(row[0]) if row else default
 
     async def put(self, guild, section, key, value):
+        await self.put_many(guild, section, {key: value})
+
+    async def put_many(self, guild, section, values):
+        if not values:
+            return
         table = SECTION_TABLE.get(section, "settings")
+        slots = ",".join("(?,?,?,?)" for _ in values)
+        parameters = [
+            field
+            for key, value in values.items()
+            for field in (guild, section, str(key), json.dumps(value))
+        ]
         await self.execute(
-            f"INSERT INTO {table} VALUES(?,?,?,?) ON CONFLICT(guild,section,key) DO UPDATE SET value=excluded.value",
-            guild,
-            section,
-            str(key),
-            json.dumps(value),
+            f"INSERT INTO {table} VALUES {slots} "
+            "ON CONFLICT(guild,section,key) DO UPDATE SET value=excluded.value",
+            *parameters,
         )
 
     async def drop(self, guild, section, key):

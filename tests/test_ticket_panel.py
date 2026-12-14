@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import discord
 from discord.ext import commands
 
+from core.permissions import Rule
 from main import Cosmic
 
 
@@ -23,7 +24,7 @@ class TicketPanelTests(unittest.IsolatedAsyncioTestCase):
         self.ctx = NS(
             bot=self.bot, guild=self.guild, author=self.author, send=AsyncMock(), interaction=None
         )
-        self.dest = MagicMock(spec=discord.TextChannel)
+        self.dest = MagicMock(spec=discord.TextChannel, id=16)
         self.dest.send = AsyncMock(return_value=NS(id=15, jump_url="panel-link"))
         self.parent = MagicMock(spec=discord.CategoryChannel, id=6)
         self.role = MagicMock(id=7)
@@ -42,6 +43,7 @@ class TicketPanelTests(unittest.IsolatedAsyncioTestCase):
         i.message = MagicMock(guild=self.guild, author=self.author)
         i.data = {"type": 1}
         i.command_failed = False
+        i.is_expired.return_value = False
         i.response.is_done.return_value = False
         i.response.defer = AsyncMock()
         i.response.autocomplete = AsyncMock()
@@ -125,7 +127,7 @@ class TicketPanelTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(await self.suggestions("Priv"))
         self.assertFalse(await self.suggestions("Help 00|Help 00"))
         self.assertFalse(await self.suggestions("Help 00~" + "A" * 90 + "|Help"))
-        await self.bot.db.put(5, "command_roles", "ticket panel", [123])
+        await self.bot.permissions.save(5, "ticket panel", Rule("roles", (123,)), 1)
         self.assertFalse(await self.suggestions(""))
 
     async def test_parent_channel_id_and_ambiguous_category(self):

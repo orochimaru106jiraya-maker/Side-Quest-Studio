@@ -5,6 +5,7 @@ import tempfile
 from pathlib import Path
 
 from cogs.help import category
+from core.permissions import native_permissions, owner_recovery
 from main import Cosmic
 
 
@@ -38,27 +39,35 @@ async def main():
                 name = category(cmd)
                 if name != previous:
                     print(f"\n## {name}\n")
-                    print("| Prefix usage | Slash path | Access | Function |")
-                    print("| --- | --- | --- | --- |")
+                    print("| Prefix usage | Slash path | Classification | Access | Function |")
+                    print("| --- | --- | --- | --- | --- |")
                     previous = name
                 slash = "/" + cmd.qualified_name
                 if fallback := getattr(cmd, "fallback", None):
                     slash += " " + fallback
-                perms = [
-                    x.extras["permission"]
-                    for x in [cmd, *cmd.parents]
-                    if x.extras.get("permission")
-                ]
-                if scope := cmd.extras.get("authority"):
+                perms = list(native_permissions(cmd))
+                scope = cmd.extras.get("authority")
+                if scope:
                     perms.append(scope)
-                if (
+                ticket_staff = (
                     cmd.parent
                     and cmd.root_parent.name == "ticket"
                     and cmd.name not in {"categories", "setup", "panel", "stats"}
-                ):
+                )
+                if ticket_staff:
                     perms.append(
                         "opener or ticket staff" if cmd.name == "close" else "ticket staff"
                     )
+                if owner_recovery(cmd):
+                    classification = "Owner recovery"
+                elif scope:
+                    classification = "Authority protected"
+                elif ticket_staff:
+                    classification = "Ticket access"
+                elif perms:
+                    classification = "Native permission"
+                else:
+                    classification = "Guild member"
                 desc = cmd.short_doc or cmd.description
                 if cmd.aliases:
                     desc += " Prefix aliases: " + ", ".join(cmd.aliases) + "."
@@ -69,6 +78,7 @@ async def main():
                         for x in (
                             f"`!{cmd.qualified_name} {cmd.signature}`".replace(" `", "`"),
                             f"`{slash}`",
+                            classification,
                             ", ".join(dict.fromkeys(perms)) or "Member",
                             desc,
                         )

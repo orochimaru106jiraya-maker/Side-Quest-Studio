@@ -26,6 +26,6 @@ class Integrations(unittest.IsolatedAsyncioTestCase):
         )
         with patch.dict("os.environ", {"YOUTUBE_API_KEY": "test"}):
             self.assertEqual(
-                await cog.latest("youtube", "UC123"),
-                ("abc", "New", "https://www.youtube.com/watch?v=abc"),
+                await cog.recent("youtube", "UC123"),
+                [("abc", "New", "https://www.youtube.com/watch?v=abc")],
             )

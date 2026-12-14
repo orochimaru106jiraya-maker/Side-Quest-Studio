@@ -7,6 +7,7 @@ from discord.ext import commands
 
 from core.access import DANGEROUS, gated, require
 from core.overwrites import restore, restrict
+from core.permissions import delegated
 from core.ui import confirmed, listing, reply
 
 WATCH = {
@@ -273,7 +274,7 @@ class Security(commands.Cog, name="Anti-Nuke"):
     @extraowner.command(name="view")
     async def extra_view(self, ctx):
         """View configured extra owners."""
-        await self.extraowner.callback(self, ctx)
+        await delegated(ctx, self.extraowner)
 
     @extraowner.command(name="set")
     async def extra_set(self, ctx, member: discord.Member):
@@ -361,6 +362,7 @@ class Security(commands.Cog, name="Anti-Nuke"):
             ctx, "Apply the configured emergency restrictions and pause sensitive commands?"
         )
         async with self.transition_lock:
+            await self.emergency_access(ctx)
             db = ctx.bot.db
             await db.put(ctx.guild.id, "security", "emergency", True)
             await db.put(ctx.guild.id, "security", "reason", reason[:1000])
@@ -371,18 +373,30 @@ class Security(commands.Cog, name="Anti-Nuke"):
                 "policy",
                 {"bits": ["send_messages", "send_messages_in_threads"], "channel": None},
             )
+            updated, failed = 0, []
             for channel in ctx.guild.text_channels:
                 if policy["channel"] and channel.id != policy["channel"]:
                     continue
-                await restrict(
-                    db,
-                    channel,
-                    ctx.guild.default_role,
-                    policy["bits"],
-                    reason[:512],
-                    section="emergency_snapshots",
-                )
-            await reply(ctx, "Emergency restrictions applied.")
+                try:
+                    await restrict(
+                        db,
+                        channel,
+                        ctx.guild.default_role,
+                        policy["bits"],
+                        reason[:512],
+                        section="emergency_snapshots",
+                    )
+                except discord.HTTPException:
+                    failed.append(channel.id)
+                else:
+                    updated += 1
+            msg = f"Emergency mode active. Restrictions applied to {updated} channel(s)."
+            if failed:
+                msg += f" Discord refused changes in {len(failed)} channel(s): {failed}."
+                await self.report(ctx.guild, msg[:1900])
+            elif not updated:
+                msg += " No configured text channel was available."
+            await reply(ctx, msg[:1900])
 
     @emergency.command(name="disable")
     async def em_disable(self, ctx):
@@ -393,25 +407,45 @@ class Security(commands.Cog, name="Anti-Nuke"):
         await self.emergency_access(ctx)
         await confirmed(ctx, "Restore saved permission bits and end the emergency?")
         async with self.transition_lock:
+            await self.emergency_access(ctx)
             db = ctx.bot.db
-            missing = []
+            snapshots = {}
             for key in await db.entries(ctx.guild.id, "emergency_snapshots"):
-                cid = int(key.split("/")[0])
+                cid, _, bit = key.split("/")
+                snapshots.setdefault(int(cid), []).append((key, bit))
+            missing, failed = [], []
+            for cid, entries in snapshots.items():
                 channel = ctx.guild.get_channel(cid)
-                if channel:
+                if channel is None:
+                    try:
+                        channel = await ctx.guild.fetch_channel(cid)
+                    except discord.NotFound:
+                        missing.append(cid)
+                        for key, _ in entries:
+                            await db.drop(ctx.guild.id, "emergency_snapshots", key)
+                        continue
+                    except discord.HTTPException:
+                        failed.append(cid)
+                        continue
+                try:
                     await restore(
                         db,
                         channel,
                         ctx.guild.default_role,
-                        key.split("/")[2],
+                        [bit for _, bit in entries],
                         "Emergency recovery",
                         section="emergency_snapshots",
                     )
-                else:
-                    missing.append(cid)
-            await db.put(ctx.guild.id, "security", "emergency", False)
-            msg = f"Emergency ended. Unavailable channel IDs: {missing}. Deleted content cannot be recovered."
-            await self.report(ctx.guild, msg)
+                except (discord.HTTPException, commands.CheckFailure):
+                    failed.append(cid)
+            await db.put(ctx.guild.id, "security", "emergency", bool(failed))
+            if failed:
+                msg = f"Emergency mode remains active. Could not restore {len(failed)} channel(s): {failed}. Retry recovery after resolving permissions or overwrite conflicts."
+            else:
+                msg = "Emergency ended. Saved channel permissions restored."
+            if missing:
+                msg += f" Removed snapshots of {len(missing)} deleted channel(s)."
+            await self.report(ctx.guild, msg[:1900])
             await reply(ctx, msg[:1900])
 
     @gated("administrator")
@@ -424,7 +458,7 @@ class Security(commands.Cog, name="Anti-Nuke"):
     @commands.hybrid_command(extras={"category": "Security"})
     async def emergencysituation(self, ctx):
         """Read the emergency status and reason."""
-        await self.emergency.callback(self, ctx)
+        await delegated(ctx, self.emergency)
 
 
 async def setup(bot):

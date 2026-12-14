@@ -25,7 +25,8 @@ SECTIONS = {
     "Logging": ("logchannel", "automation"),
     "Server Management": ("channel", "lock", "hide", "slowmode"),
     "Media": ("media", "react"),
-    "Notifications": ("setnotif",),
+    "Notifications & Giveaways": ("setnotif", "giveaway"),
+    "Voice Management": ("voice",),
     "Permissions": (
         "commandrole",
         "role config",

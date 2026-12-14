@@ -18,3 +18,13 @@ class SecurityTests(unittest.TestCase):
         self.assertFalse(prohibited("classical", ["class"]))
         self.assertTrue(prohibited("A CLASS!", ["class"]))
         self.assertFalse(prohibited("hello", [".*"]))
+
+    def test_invite_codes_preserve_case_and_match_domain_boundaries(self):
+        from cogs.filters import INVITE
+
+        self.assertEqual(
+            INVITE.findall("https://discord.gg/AbC, DISCORD.COM/invite/xyZ"), ["AbC", "xyZ"]
+        )
+        self.assertEqual(
+            INVITE.findall("https://notdiscord.gg/AbC https://other.test/discord.gg/AbC"), []
+        )

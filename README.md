@@ -21,7 +21,7 @@ The tests run with temporary databases and mocked Discord transport. To connect 
 2. On the Bot page, enable **Server Members Intent** for joins, membership, role automation and hierarchy checks. Enable **Message Content Intent** for prefix commands, message filters and transcripts.
 3. For Spotify and status phrase roles, enable **Presence Intent** in the portal and set `ENABLE_PRESENCES=true` on the host. The default is off. Discord may require intent approval for larger apps.
 4. Under Installation, use Guild Install with the `bot` and `applications.commands` scopes. Grant the permissions needed for the features you plan to operate. Put the bot’s role above the roles and members it will manage.
-5. Start one worker. Look for the synchronization count and the connected bot ID/name in its log. Try `/help`, `!calc 3*(4+1)` and `/info ping` in a test server. Global command propagation can take time.
+5. Follow the [deployment readiness runbook](docs/DEPLOYMENT_READINESS.md) to register commands in a dedicated test guild. Normal startup reads existing registrations. Once the bot is ready, try `/help`, `!calc 3*(4+1)` and `/info ping` in that guild.
 
 | Feature | Bot permissions |
 | --- | --- |
@@ -38,6 +38,8 @@ Use narrow grants. The bot’s install link requests basic messaging permissions
 ## Configure a server
 
 Run `/dashboard` as an administrator. Select a section, read a command’s arguments, then use **Run command** to enter its full name and arguments in prefix syntax. The modal uses the normal converters, authorization, cooldown and confirmation path. `/help` and `!help` support category selection, pagination and search. They display commands available to the caller. The default prefix is `!`. Use `/prefix` to change it per guild.
+
+Use `/role setup` or `.role setup` to manage role assignments, category access, channel restrictions, and prefix or slash availability. The same editor is available from `/commandrole menu`. [Role and channel configuration](docs/COMMAND_PERMISSIONS.md)
 
 **Logging and protection.** Choose private staff destinations with `/logchannel`. Each category has an independent channel. Configure the security destination before enabling anti-nuke. The initial response is an alert. Choose the threshold, window and response with `/antinuke config`, then enable it. Night mode lowers the threshold by one to a minimum of two. Distinct recent audit entry IDs must identify the same actor in the same guild for the same action. Unattributed or stale entries cannot cause punishment. An administrator is exempt only through an explicit authorization or the server owner rule. Actions above the bot’s rank remain outside its reach.
 
@@ -57,7 +59,7 @@ In `/ticket panel`, choose a saved ticket category from the **categories** sugge
 
 Publish another panel with `select` for a dropdown. Each category controls its staff role, parent, welcome and one-open-ticket policy. Ticket IDs are stable across restarts. Ordinary users can close their own tickets. Configured staff and Discord administrators can claim, rename, manage participants, lock or unlock the opener’s replies, reopen, export transcripts, and delete closed tickets after confirmation. Closing preserves the channel for review. TXT transcripts include available message text and attachment names. Prefix exports go to the staff member’s DM, and slash exports use an ephemeral attachment. `ticket controls` reposts missing controls. Use `/ticket categories` to see the names and parent channels you can select. A Discord category ID also works if it maps to a single saved ticket category. The **Delete** button requires a closed ticket and staff confirmation. Use `/ticket controls` in older tickets to post the updated buttons. Use `ticket stats` and audit history for staff activity. Keep transcripts on private storage.
 
-**Server configuration.** Open `/config`, `.config`, or `!config` and choose a section. The server owner can use `/commandrole` to inspect or change the additional allowed roles for a command. Setting a role on a command group also applies to its subcommands. Discord permissions and role hierarchy still apply. Use `/logchannel` to view, set, or clear the channel for tickets, moderation, reports and other event types.
+**Server configuration.** Open `/config`, `.config`, or `!config` and choose a section. Use `/commandrole menu` to configure which roles can run commands. Group rules also apply to subcommands. Discord permissions and role hierarchy still apply. See the [command permission guide](docs/COMMAND_PERMISSIONS.md) for delegation, defaults and recovery. Use `/logchannel` to view, set, or clear the channel for tickets, moderation, reports and other event types.
 
 **Role configuration.** Use `/role config` to inspect a role’s permissions, `/role permission` to toggle an individual permission, or `/role preset` to replace its base permissions. The Moderator preset adds Manage Messages, Moderate Members and View Audit Log to the General preset. Applying it requires the server owner. Use `/activityrole set` with a dedicated role, an activity type and optional matching text. On presence updates the bot removes a role when its rule stops matching if the bot assigned it. Enable Presence Intent in the Discord Developer Portal and set `ENABLE_PRESENCES=true` on the host.
 

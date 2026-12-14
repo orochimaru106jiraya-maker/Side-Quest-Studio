@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import os
 import re
@@ -8,6 +9,7 @@ import discord
 from discord.ext import commands, tasks
 
 from core.access import gated, require
+from core.permissions import delegated
 from core.ui import card, confirmed, listing, reply
 
 log = logging.getLogger(__name__)
@@ -34,13 +36,15 @@ class Notifications(commands.Cog):
 
     async def cog_unload(self):
         self.poll.cancel()
+        if task := self.poll.get_task():
+            await asyncio.gather(task, return_exceptions=True)
         await self.http.close()
 
     @gated("manage_guild")
     @commands.hybrid_group(invoke_without_command=True, fallback="config")
     async def setnotif(self, ctx):
         """Show configured stream and upload notifications."""
-        await self.list_notifications.callback(self, ctx)
+        await delegated(ctx, self.list_notifications)
 
     async def save(self, ctx, provider, account, channel, title, color):
         regex = r"[a-zA-Z0-9_]{1,25}" if provider == "twitch" else r"UC[A-Za-z0-9_-]{22}"
@@ -105,12 +109,16 @@ class Notifications(commands.Cog):
     async def data(self, method, url, **kwargs):
         async with self.http.request(method, url, allow_redirects=False, **kwargs) as response:
             if response.status != 200:
-                raise ValueError(f"Provider returned HTTP {response.status}")
+                raise aiohttp.ClientResponseError(
+                    response.request_info,
+                    response.history,
+                    status=response.status,
+                )
             return await response.json()
 
-    async def latest(self, provider, account):
-        if provider == "twitch":
-            client = os.environ["TWITCH_CLIENT_ID"]
+    async def twitch_stream(self, account):
+        client = os.environ["TWITCH_CLIENT_ID"]
+        for attempt in range(2):
             if monotonic() >= self.expiry:
                 token = await self.data(
                     "POST",
@@ -123,47 +131,76 @@ class Notifications(commands.Cog):
                 )
                 self.token = token["access_token"]
                 self.expiry = monotonic() + max(0, token["expires_in"] - 60)
-            payload = await self.data(
-                "GET",
-                "https://api.twitch.tv/helix/streams",
-                params={"user_login": account},
-                headers={"Client-ID": client, "Authorization": "Bearer " + self.token},
-            )
-            if payload["data"]:
-                stream = payload["data"][0]
-                return stream["id"], stream["title"], "https://www.twitch.tv/" + account
-        else:
-            payload = await self.data(
-                "GET",
-                "https://www.googleapis.com/youtube/v3/playlistItems",
-                params={"part": "snippet", "playlistId": "UU" + account[2:], "maxResults": 1},
-                headers={"X-Goog-Api-Key": os.environ["YOUTUBE_API_KEY"]},
-            )
-            if payload["items"]:
-                info = payload["items"][0]["snippet"]
-                vid = info["resourceId"]["videoId"]
-                return vid, info["title"], "https://www.youtube.com/watch?v=" + vid
+            try:
+                payload = await self.data(
+                    "GET",
+                    "https://api.twitch.tv/helix/streams",
+                    params={"user_login": account},
+                    headers={"Client-ID": client, "Authorization": "Bearer " + self.token},
+                )
+            except aiohttp.ClientResponseError as exc:
+                if exc.status != 401 or attempt:
+                    raise
+                self.expiry = 0
+            else:
+                if payload["data"]:
+                    stream = payload["data"][0]
+                    return [(stream["id"], stream["title"], "https://www.twitch.tv/" + account)]
+                return []
+
+    async def recent(self, provider, account):
+        if provider == "twitch":
+            return await self.twitch_stream(account)
+        payload = await self.data(
+            "GET",
+            "https://www.googleapis.com/youtube/v3/playlistItems",
+            params={"part": "snippet", "playlistId": "UU" + account[2:], "maxResults": 10},
+            headers={"X-Goog-Api-Key": os.environ["YOUTUBE_API_KEY"]},
+        )
+        items = {}
+        for entry in payload["items"]:
+            info = entry["snippet"]
+            if vid := info.get("resourceId", {}).get("videoId"):
+                items.setdefault(
+                    vid, (vid, info["title"], "https://www.youtube.com/watch?v=" + vid)
+                )
+        return list(items.values())
+
+    async def deliver(self, guild_id, key, cfg, channel, provider, recent):
+        db = self.bot.db
+        if not recent or await db.get(guild_id, "notifications", key) != cfg:
+            return
+        previous = await db.get(guild_id, "notif_seen", key)
+        if provider == "youtube" and not previous:
+            # Establish a baseline for a new subscription without announcing older videos.
+            await db.put(guild_id, "notif_seen", key, recent[0][0])
+            return
+        pending = []
+        for item in recent:
+            if item[0] == previous:
+                break
+            pending.append(item)
+        for item_id, title, url in reversed(pending):
+            if await db.get(guild_id, "notifications", key) != cfg:
+                return
+            embed = card(cfg["title"], title)
+            embed.url = url
+            embed.color = discord.Color(cfg["color"])
+            await channel.send(embed=embed)
+            await db.put(guild_id, "notif_seen", key, item_id)
 
     @tasks.loop(minutes=5)
     async def poll(self):
+        recent_by_account = {}
         for g in self.bot.guilds:
             for key, cfg in (await self.bot.db.entries(g.id, "notifications")).items():
                 provider, account = key.split("/")
                 if not configured(provider) or not (ch := g.get_channel(cfg["channel"])):
                     continue
                 try:
-                    item = await self.latest(provider, account)
-                    if not item:
-                        continue
-                    previous = await self.bot.db.get(g.id, "notif_seen", key)
-                    if previous == item[0]:
-                        continue
-                    if previous or provider == "twitch":
-                        embed = card(cfg["title"], item[1])
-                        embed.url = item[2]
-                        embed.color = discord.Color(cfg["color"])
-                        await ch.send(embed=embed)
-                    await self.bot.db.put(g.id, "notif_seen", key, item[0])
+                    if key not in recent_by_account:
+                        recent_by_account[key] = await self.recent(provider, account)
+                    await self.deliver(g.id, key, cfg, ch, provider, recent_by_account[key])
                 except (
                     aiohttp.ClientError,
                     TimeoutError,

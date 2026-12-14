@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 from datetime import timedelta
 from time import monotonic
@@ -7,6 +8,7 @@ from discord.ext import commands, tasks
 
 from core.access import gated, require
 from core.math import calculate
+from core.permissions import delegated
 from core.ui import card, listing, reply
 
 
@@ -19,6 +21,8 @@ class Utility(commands.Cog):
 
     async def cog_unload(self):
         self.timers.cancel()
+        if task := self.timers.get_task():
+            await asyncio.gather(task, return_exceptions=True)
 
     @tasks.loop(seconds=10)
     async def timers(self):
@@ -28,7 +32,14 @@ class Utility(commands.Cog):
                     ch = g.get_channel_or_thread(job["channel"])
                     if ch:
                         try:
-                            await ch.send(f"<@{job['user']}> · Reminder: {job['text']}")
+                            await ch.send(
+                                f"<@{job['user']}> · Reminder: {job['text']}",
+                                allowed_mentions=discord.AllowedMentions(
+                                    users=[discord.Object(id=job["user"])],
+                                    everyone=False,
+                                    roles=False,
+                                ),
+                            )
                         except discord.NotFound:
                             pass
                         except discord.HTTPException:
@@ -116,7 +127,7 @@ class Utility(commands.Cog):
         require(
             2 <= len(choices) <= 10
             and all(0 < len(s) <= 55 for s in choices)
-            and len(question) <= 300,
+            and 1 <= len(question.strip()) <= 300,
             "Use 2–10 short choices and a short question.",
         )
         poll = discord.Poll(question=question, duration=timedelta(hours=24))
@@ -193,7 +204,7 @@ class Utility(commands.Cog):
     @commands.hybrid_group(invoke_without_command=True, fallback="summary")
     async def info(self, ctx):
         """Inspect server and member information."""
-        await self.serverinfo.callback(self, ctx)
+        await delegated(ctx, self.serverinfo)
 
     @info.command(aliases=["users"])
     async def membercount(self, ctx):
@@ -217,7 +228,7 @@ class Utility(commands.Cog):
     @banner.command(name="user")
     async def user_banner(self, ctx, member: discord.Member):
         """Fetch a user's Discord profile banner."""
-        await self.banner.callback(self, ctx, member)
+        await delegated(ctx, self.banner, member)
 
     @info.command()
     async def servericon(self, ctx):
@@ -325,8 +336,19 @@ class Utility(commands.Cog):
     async def permissions(self, ctx, member: discord.Member = None):
         """Display a member's effective permissions in this channel."""
         m = member or ctx.author
+        effective = ctx.channel.permissions_for(m)
+        guild_permissions = m.guild_permissions
         await listing(
-            ctx, f"Permissions · {m}", (p for p, v in ctx.channel.permissions_for(m) if v)
+            ctx,
+            f"Permissions · {m}",
+            [
+                f"Effective in {ctx.channel.mention}",
+                *(
+                    f"{p.replace('_', ' ').title()}{' · channel grant' if not getattr(guild_permissions, p) else ''}"
+                    for p, enabled in effective
+                    if enabled
+                ),
+            ],
         )
 
     @commands.hybrid_group(name="list", invoke_without_command=True, fallback="summary")

@@ -23,3 +23,20 @@ class GreetingsTests(unittest.TestCase):
         self.assertEqual(cfg["message"], "Bye {username}")
         with self.assertRaises(ValueError):
             output("welcome", cfg, member, "{user.__class__}")
+
+    def test_embed_asset_validation(self):
+        from discord.ext import commands
+
+        from cogs.greetings import image_url
+
+        self.assertEqual(
+            image_url("https://example.test/icon.png"), "https://example.test/icon.png"
+        )
+        for invalid in (
+            "ftp://example.test/icon",
+            "https://",
+            "https://user@example.test",
+            "https://example.test/a b",
+        ):
+            with self.subTest(invalid=invalid), self.assertRaises(commands.CommandError):
+                image_url(invalid)

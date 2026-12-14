@@ -1,8 +1,13 @@
+import logging
+
 import discord
 from discord.ext import commands
 
 from core.access import gated, require
+from core.permissions import delegated
 from core.ui import confirmed, listing, reply
+
+log = logging.getLogger("cosmic")
 
 
 class Media(commands.Cog):
@@ -13,7 +18,7 @@ class Media(commands.Cog):
     @commands.hybrid_group(invoke_without_command=True, fallback="status")
     async def media(self, ctx):
         """View attachment-only channel rules."""
-        await self.media_config.callback(self, ctx)
+        await delegated(ctx, self.media_config)
 
     @media.command(name="setup")
     async def media_setup(
@@ -56,7 +61,7 @@ class Media(commands.Cog):
     @media.group(name="bypass", invoke_without_command=True, fallback="list")
     async def bypass(self, ctx):
         """Show exempt users and roles."""
-        await self.show.callback(self, ctx)
+        await delegated(ctx, self.show)
 
     @bypass.command(name="show")
     async def show(self, ctx):
@@ -83,7 +88,7 @@ class Media(commands.Cog):
     )
     async def react(self, ctx):
         """Inspect keyword-triggered automatic reactions."""
-        await self.react_list.callback(self, ctx)
+        await delegated(ctx, self.react_list)
 
     @react.command(name="add")
     async def react_add(
@@ -143,21 +148,56 @@ class Media(commands.Cog):
                 (a.content_type or "").partition("/")[0] in cfg["types"] for a in m.attachments
             )
             if not matches and not exempt:
-                await m.delete()
-                await m.channel.send(cfg["message"], delete_after=10)
+                try:
+                    await m.delete()
+                except discord.NotFound:
+                    return
+                except discord.HTTPException as exc:
+                    log.warning(
+                        "Media removal failed in guild %s, channel %s (Discord %s)",
+                        gid,
+                        m.channel.id,
+                        exc.code,
+                    )
+                    return
                 self.bot.dispatch(
                     "cosmic_log",
                     m.guild,
                     "media",
                     f"Removed message in {m.channel.mention} from {m.author.id}",
                 )
+                try:
+                    await m.channel.send(cfg["message"], delete_after=10)
+                except discord.HTTPException as exc:
+                    log.warning(
+                        "Media notice failed in guild %s, channel %s (Discord %s)",
+                        gid,
+                        m.channel.id,
+                        exc.code,
+                    )
                 return
+        content = m.content.casefold()
+        if not content:
+            return
         rules = await db.entries(gid, "react")
+        reactions = {}
         for key, value in rules.items():
             cid, keyword = key.split("/", 1)
-            if cid == str(m.channel.id) and value["enabled"] and keyword in m.content.casefold():
-                for emoji in value["emojis"]:
-                    await m.add_reaction(emoji)
+            if cid == str(m.channel.id) and value["enabled"] and keyword in content:
+                reactions.update(dict.fromkeys(value["emojis"]))
+        # Discord allows up to twenty unique reactions on one message.
+        for emoji in list(reactions)[:20]:
+            try:
+                await m.add_reaction(emoji)
+            except discord.NotFound:
+                return
+            except discord.HTTPException as exc:
+                log.warning(
+                    "Automatic reaction failed in guild %s, channel %s (Discord %s)",
+                    gid,
+                    m.channel.id,
+                    exc.code,
+                )
 
 
 async def setup(bot):

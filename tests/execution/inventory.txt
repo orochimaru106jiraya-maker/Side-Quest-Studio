@@ -1,0 +1,295 @@
+activityrole
+activityrole remove
+activityrole set
+antibot
+antibot list
+antibot remove
+antibot reset
+antibot unwelcomebypass
+antibot unwhitelist
+antibot welcomebypass
+antibot whitelist
+antinuke
+antinuke config
+antinuke disable
+antinuke enable
+antinuke rule
+audit
+automation
+automation remove
+automation set
+automod
+automod allow
+automod allow invite
+automod allow link
+automod badwords
+automod badwords add
+automod badwords list
+automod badwords remove
+automod badwords reset
+automod config
+automod disable
+automod duration
+automod enable
+automod ignore
+automod ignore channel
+automod ignore reset
+automod ignore role
+automod ignore show
+automod ignore user
+automod logging
+automod punishment
+automod threshold
+automod toggle
+automod unignore
+automod unignore channel
+automod unignore role
+automod unignore user
+autorole
+autorole bots
+autorole bots add
+autorole bots remove
+autorole config
+autorole humans
+autorole humans add
+autorole humans remove
+autorole reset
+autorole reset all
+autorole reset bots
+autorole reset humans
+autorole spotify
+autorole spotify remove
+autorole spotify set
+ban
+banner
+banner user
+blacklistword
+blacklistword add
+blacklistword bypass
+blacklistword bypass add
+blacklistword bypass remove
+blacklistword bypass show
+blacklistword config
+blacklistword remove
+blacklistword reset
+channel
+channel create
+channel delete
+channel permission
+chatban
+chatbanlist
+clear
+clear contains
+clear embeds
+clear files
+clear images
+clear reactions
+clearwarns
+clone
+commandrole
+commandrole add
+commandrole defaults
+commandrole disable
+commandrole enable
+commandrole list
+commandrole remove
+commandrole reset
+commandrole set
+commandrole view
+config
+dashboard
+delemoji
+delsticker
+editsnipe
+emergency
+emergency authorise
+emergency disable
+emergency enable
+emergency policy
+emergency role
+emergencyrestore
+emergencysituation
+extraowner
+extraowner reset
+extraowner set
+extraowner view
+give
+giveaway
+giveaway end
+giveaway reroll
+giveaway start
+goodbye
+goodbye channel
+goodbye disable
+goodbye embed
+goodbye enable
+goodbye message
+goodbye preview
+goodbye setup
+help
+hide
+hideall
+info
+info avatar
+info boostcount
+info botinfo
+info channelinfo
+info github
+info joined-at
+info membercount
+info permissions
+info ping
+info roleinfo
+info serverbanner
+info servericon
+info serverinfo
+info stats
+info uptime
+info userinfo
+info vcinfo
+kick
+list
+list activedeveloper
+list admins
+list bans
+list boosters
+list bots
+list createdat
+list createpos
+list early
+list emojis
+list inrole
+list joinedat
+list moderators
+list muted
+list roles
+lock
+lockall
+logchannel
+media
+media bypass
+media bypass add
+media bypass remove
+media bypass show
+media config
+media remove
+media setup
+mute
+nick
+nightmode
+nightmode disable
+nightmode enable
+nuke
+prefix
+purgebots
+purgeuser
+react
+react add
+react list
+react remove
+react reset
+removerole
+removerole all
+removerole bots
+removerole humans
+role
+role add
+role all
+role bots
+role compare
+role config
+role create
+role delete
+role edit
+role humans
+role permission
+role preset
+role remove
+role setup
+role temp
+role unverified
+roleicon
+rr
+rr add
+rr clear
+rr list
+rr mode
+rr remove
+rr reset
+setnotif
+setnotif list
+setnotif reset
+setnotif twitch
+setnotif youtube
+slowmode
+snipe
+ticket
+ticket add
+ticket categories
+ticket claim
+ticket close
+ticket controls
+ticket delete
+ticket lock
+ticket panel
+ticket remove
+ticket rename
+ticket reopen
+ticket setup
+ticket stats
+ticket transcript
+ticket unlock
+topcheck
+topcheck disable
+topcheck enable
+topcheck status
+unban
+unbanall
+unchatban
+unhide
+unhideall
+unlock
+unlockall
+unmute
+unslowmode
+unwhitelist
+utility
+utility afk
+utility calc
+utility embed
+utility enlarge
+utility hash
+utility invite
+utility poll
+utility report
+utility rickroll
+utility steal
+utility timer
+utility tts
+vanityroles
+vanityroles reset
+vanityroles setup
+vanityroles show
+vanityroles stats
+vanityroles test
+vanityroles toggle
+vcban
+vcbanlist
+vcunban
+voice
+voice edit
+voice setup
+voice transfer
+warn
+welcome
+welcome channel
+welcome destination
+welcome disable
+welcome embed
+welcome enable
+welcome message
+welcome preview
+welcome setup
+whitelist
+whitelisted
+whitelistreset

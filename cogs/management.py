@@ -1,3 +1,4 @@
+import asyncio
 from typing import Literal
 
 import discord
@@ -37,7 +38,7 @@ async def member_role(ctx, member, role, adding, reason, minutes=None):
             await (member.add_roles if adding else member.remove_roles)(
                 role, reason=audit_reason(ctx, reason)
             )
-        except discord.Forbidden:
+        except discord.HTTPException:
             if minutes is not None:
                 await db.drop(ctx.guild.id, "temp_roles", key)
             raise
@@ -55,6 +56,8 @@ class Management(commands.Cog, name="Server Management"):
 
     async def cog_unload(self):
         self.expiry.cancel()
+        if task := self.expiry.get_task():
+            await asyncio.gather(task, return_exceptions=True)
 
     @tasks.loop(seconds=60)
     async def expiry(self):
@@ -90,8 +93,10 @@ class Management(commands.Cog, name="Server Management"):
             ctx,
             role.name,
             [
-                f"Position {role.position} · {len(role.members)} members",
-                *[p for p, v in role.permissions if v],
+                f"Position {role.position} · {len(role.members)} cached members",
+                f"Your top role: {ctx.author.top_role.position} · Bot top role: {ctx.guild.me.top_role.position}",
+                f"Assignable by the bot: {'Yes' if role.is_assignable() else 'No'}",
+                *[p.replace("_", " ").title() for p, v in role.permissions if v],
             ],
         )
 
@@ -157,6 +162,12 @@ class Management(commands.Cog, name="Server Management"):
             name=name, color=color, position=position, reason=audit_reason(ctx, "Role edit")
         )
         await reply(ctx, "Role updated.")
+
+    @gated("administrator")
+    @role.command(name="setup")
+    async def role_setup(self, ctx):
+        """Configure command and category access, channels, interfaces, and reusable roles."""
+        await self.bot.get_cog("Command Permissions").open_editor(ctx)
 
     @role.command(name="config")
     async def role_config(self, ctx, role: discord.Role):
@@ -305,14 +316,21 @@ class Management(commands.Cog, name="Server Management"):
             and (role in m.roles) != add
         ]
         await confirmed(ctx, f"Apply {role} change to up to {len(members)} members?")
-        count = 0
+        count, blocked, failed = 0, 0, 0
         for m in members:
             try:
                 await member_role(ctx, m, role, add, "Bulk role management")
-            except (commands.CheckFailure, discord.Forbidden):
-                continue
-            count += 1
-        await reply(ctx, f"Changed {count} of {len(members)} matched members.")
+            except commands.CheckFailure:
+                blocked += 1
+            except discord.HTTPException:
+                failed += 1
+            else:
+                count += 1
+        await reply(
+            ctx,
+            f"Changed {count} of {len(members)} matched members. "
+            f"Skipped by permission or role order: {blocked}. Discord failures: {failed}.",
+        )
 
     @gated("administrator")
     @role.command(name="all")
@@ -359,6 +377,10 @@ class Management(commands.Cog, name="Server Management"):
     async def channels(self, ctx, permission, undo, mass, reason):
         destinations = ctx.guild.text_channels if mass else [ctx.channel]
         if not mass:
+            require(
+                isinstance(ctx.channel, discord.abc.GuildChannel),
+                "Run this command in a channel with its own permission overrides.",
+            )
             require(
                 ctx.channel.permissions_for(ctx.author).manage_roles,
                 "You need Manage Roles in this channel.",
@@ -448,6 +470,10 @@ class Management(commands.Cog, name="Server Management"):
     @commands.hybrid_command()
     async def clone(self, ctx):
         """Clone the settings of this channel."""
+        require(
+            isinstance(ctx.channel, discord.abc.GuildChannel),
+            "Run this command in a server channel outside a thread.",
+        )
         channel = await ctx.channel.clone(reason=audit_reason(ctx, "Clone"))
         await reply(ctx, f"Created {channel.mention}.")
 
@@ -498,7 +524,7 @@ class Management(commands.Cog, name="Server Management"):
         await confirmed(ctx, f"Delete #{channel.name} and its messages permanently?")
         await channel.delete(reason=audit_reason(ctx, reason))
         await record(ctx, "channel delete", channel.id, reason)
-        if channel != ctx.channel:
+        if ctx.interaction or channel != ctx.channel:
             await reply(ctx, "Channel deleted.")
 
 

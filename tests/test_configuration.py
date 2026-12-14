@@ -34,6 +34,7 @@ class ConfigurationTests(unittest.IsolatedAsyncioTestCase):
         self.role.__lt__.side_effect = lambda position: position > 3
         self.role.edit = AsyncMock()
         self.guild.fetch_role = AsyncMock(return_value=self.role)
+        self.guild.get_role.side_effect = {self.role.id: self.role}.get
 
     async def invoke(self, text):
         message = MagicMock(content=text, guild=self.guild, author=self.user, channel=self.channel)
@@ -79,7 +80,7 @@ class ConfigurationTests(unittest.IsolatedAsyncioTestCase):
             await self.invoke('!commandrole "ticket delete" @role')
             await self.invoke("!logchannel tickets #log")
         self.assertEqual(await self.bot.db.get(5, "logs", "tickets"), 75)
-        self.assertEqual(await self.bot.db.get(5, "command_roles", "ticket delete"), [15])
+        self.assertEqual((await self.bot.permissions.rules(5))["ticket delete"].roles, (15,))
         cmd = self.bot.get_command("ticket delete")
         self.user.id = 2
         self.user.top_role = 10

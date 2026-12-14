@@ -1,5 +1,9 @@
+import logging
+
 import discord
 from discord.ext import commands
+
+log = logging.getLogger("cosmic")
 
 BRAND = "Cosmic ki baddie"
 
@@ -11,6 +15,9 @@ def card(title, description=None):
 
 
 async def reply(ctx, message=None, **kwargs):
+    if ctx.interaction and ctx.interaction.is_expired():
+        log.warning("Interaction expired before %s could reply", ctx.command)
+        return
     return await ctx.send(message, ephemeral=bool(ctx.interaction), **kwargs)
 
 
@@ -53,13 +60,20 @@ class Pages(Owned):
 
 
 def pages(title, lines):
-    chunks = [""]
+    limit = 3500
+    chunks, current = [], ""
     for line in lines:
-        line = str(line)[:3500]
-        if len(chunks[-1]) + len(line) > 3500:
-            chunks.append("")
-        chunks[-1] += line + "\n"
-    return [card(title, text or "No entries.") for text in chunks]
+        row = str(line) + "\n"
+        if current and len(current) + len(row) > limit:
+            chunks.append(current)
+            current = ""
+        while len(row) > limit:
+            chunks.append(row[:limit])
+            row = row[limit:]
+        current += row
+    if current.strip():
+        chunks.append(current)
+    return [card(title, text) for text in chunks] or [card(title, "No entries.")]
 
 
 async def listing(ctx, title, lines):

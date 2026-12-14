@@ -34,6 +34,7 @@ class Dispatch(unittest.IsolatedAsyncioTestCase):
                     i.message = msg
                     i.data = {"type": 1}
                     i.command_failed = False
+                    i.is_expired.return_value = False
                     namespace = discord.app_commands.Namespace.__new__(
                         discord.app_commands.Namespace
                     )
