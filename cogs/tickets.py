@@ -1,6 +1,7 @@
 import asyncio
 import contextlib
 import json
+import logging
 import re
 import tempfile
 from pathlib import Path
@@ -11,8 +12,15 @@ import discord
 from discord.ext import commands
 
 from core.access import gated, require
-from core.ui import card, confirmation, confirmed, listing, reply
+from core.ui import Owned, card, confirmation, confirmed, listing, reply
 
+log = logging.getLogger("cosmic")
+POSTING = (
+    "send_messages",
+    "send_messages_in_threads",
+    "create_public_threads",
+    "create_private_threads",
+)
 DELETE_PROMPT = "Export the transcript and permanently delete this closed ticket channel?"
 
 
@@ -148,8 +156,6 @@ class Input(discord.ui.Modal):
         self.cog, self.action = cog, action
         self.value_field = discord.ui.TextInput(
             label={
-                "add": "Member ID",
-                "remove": "Member ID",
                 "rename": "Channel name",
                 "close": "Closure reason",
             }[action],
@@ -159,6 +165,16 @@ class Input(discord.ui.Modal):
 
     async def on_submit(self, i):
         await self.cog.interact(i, self.action, self.value_field.value)
+
+
+class TicketMemberPicker(Owned):
+    def __init__(self, cog, user, action):
+        super().__init__(user, timeout=120)
+        self.cog, self.action = cog, action
+
+    @discord.ui.select(cls=discord.ui.UserSelect, placeholder="Choose a server member")
+    async def choose(self, interaction, select):
+        await self.cog.interact(interaction, self.action, str(select.values[0].id))
 
 
 class Controls(TicketView):
@@ -186,7 +202,13 @@ class Controls(TicketView):
             )
 
             async def click(i, op=action):
-                if op in {"add", "remove", "rename", "close"}:
+                if op in {"add", "remove"}:
+                    await i.response.send_message(
+                        "Choose a ticket participant.",
+                        view=TicketMemberPicker(cog, i.user.id, op),
+                        ephemeral=True,
+                    )
+                elif op in {"rename", "close"}:
                     await i.response.send_modal(Input(cog, op))
                 else:
                     await cog.interact(i, op, "")
@@ -198,7 +220,8 @@ class Controls(TicketView):
 class Tickets(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
-        self.lock = asyncio.Lock()
+        self.guild_locks = [asyncio.Lock() for _ in range(16)]
+        self.transcript_locks = [asyncio.Lock() for _ in range(16)]
 
     async def cog_load(self):
         self.bot.add_view(Controls(self))
@@ -211,10 +234,10 @@ class Tickets(commands.Cog):
     async def on_ready(self):
         # Reconcile Discord-side creation/deletion if the process stopped between
         # the HTTP request and the corresponding database update.
-        async with self.lock:
-            for guild in self.bot.guilds:
-                if guild.unavailable:
-                    continue
+        for guild in self.bot.guilds:
+            if guild.unavailable:
+                continue
+            async with self.guild_locks[guild.id % len(self.guild_locks)]:
                 rows = await self.bot.db.rows(
                     "SELECT * FROM tickets WHERE guild=? AND status IN ('creating','open','locked','closed')",
                     guild.id,
@@ -430,7 +453,7 @@ class Tickets(commands.Cog):
             not await db.get(i.guild_id, "security", "emergency", False),
             "Ticket creation is paused during emergency mode.",
         )
-        async with self.lock:
+        async with self.guild_locks[i.guild_id % len(self.guild_locks)]:
             panel = await db.one(
                 "SELECT * FROM ticket_panels WHERE message=? AND guild=?", i.message.id, i.guild_id
             )
@@ -447,7 +470,9 @@ class Tickets(commands.Cog):
                 i.guild_id,
                 i.user.id,
             )
-            require(not cfg["one_open"] or not row, "You already have an active ticket.")
+            if row and cfg["one_open"]:
+                room = f" <#{row['channel']}>" if row["channel"] else ""
+                raise commands.CheckFailure(f"You already have an active ticket.{room}")
             parent = i.guild.get_channel(cfg["parent"])
             role = i.guild.get_role(cfg["staff"])
             require(
@@ -474,13 +499,18 @@ class Tickets(commands.Cog):
             await db.execute(
                 "UPDATE tickets SET channel=?,status='open' WHERE id=?", channel.id, number
             )
-        await channel.send(
-            content=i.user.mention,
-            embed=card(f"{name} · #{number}", cfg["welcome"]),
-            view=Controls(self),
-        )
+        message = f"Your ticket is ready: {channel.mention}"
+        try:
+            await channel.send(
+                content=i.user.mention,
+                embed=card(f"{name} · #{number}", cfg["welcome"]),
+                view=Controls(self),
+            )
+        except discord.HTTPException as exc:
+            log.warning("Ticket %s controls could not be posted (Discord %s)", number, exc.code)
+            message += ". Staff can post controls with /ticket controls."
         await self.log(i.guild, i.user, "open", channel.id, name)
-        await i.followup.send(f"Your ticket is ready: {channel.mention}", ephemeral=True)
+        await i.followup.send(message, ephemeral=True)
 
     async def log(self, guild, user, action, cid, reason):
         await self.bot.db.audit(guild.id, user.id, "ticket " + action, cid, reason)
@@ -489,6 +519,10 @@ class Tickets(commands.Cog):
         )
 
     async def transcript(self, channel, row):
+        async with self.transcript_locks[row["id"] % len(self.transcript_locks)]:
+            return await self.export_transcript(channel, row)
+
+    async def export_transcript(self, channel, row):
         folder = self.bot.db.path.parent / "transcripts"
         folder.mkdir(exist_ok=True)
         path = folder / f"{row['guild']}-{row['id']}.txt"
@@ -516,9 +550,59 @@ class Tickets(commands.Cog):
         )
         return path
 
+    async def posting_permissions(self, ch, row, action, actor):
+        db = self.bot.db
+        key = row["id"]
+        guild = ch.guild
+        # Fetch the current overwrites so a quick reopen preserves any unrelated changes.
+        channel = await guild.fetch_channel(ch.id)
+        overwrites = dict(channel.overwrites)
+        snapshot = await db.get(guild.id, "ticket_posting", key)
+        closing = action in {"lock", "close"}
+        if closing:
+            saved = snapshot or {}
+            opener = guild.get_member(row["creator"])
+            if opener and opener not in overwrites and not staff(row, opener):
+                overwrites[opener] = channel.overwrites_for(opener)
+            for subject, overwrite in overwrites.items():
+                member_target = isinstance(subject, discord.Member) or subject is opener
+                unknown_member = (
+                    isinstance(subject, discord.Object) and subject.type is discord.User
+                )
+                if not (member_target or unknown_member) or subject.id == guild.me.id:
+                    continue
+                if member_target and staff(row, subject):
+                    continue
+                saved.setdefault(str(subject.id), [getattr(overwrite, bit) for bit in POSTING])
+                for bit in POSTING:
+                    setattr(overwrite, bit, False)
+            await db.put(guild.id, "ticket_posting", key, saved)
+        elif snapshot is not None:
+            for subject, overwrite in overwrites.items():
+                if values := snapshot.get(str(subject.id)):
+                    for bit, old in zip(POSTING, values, strict=True):
+                        if getattr(overwrite, bit) is False:
+                            setattr(overwrite, bit, old)
+            overwrites = {s: ow for s, ow in overwrites.items() if not ow.is_empty()}
+        elif opener := guild.get_member(row["creator"]):
+            # Legacy tickets only stored a send_messages denial on the opener.
+            overwrite = overwrites.setdefault(opener, channel.overwrites_for(opener))
+            overwrite.send_messages = True
+        await channel.edit(overwrites=overwrites, reason=f"Ticket {action} by {actor.id}")
+
     async def act(self, guild, ch, user, action, value=""):
         db = self.bot.db
-        async with self.lock:
+        if action == "transcript":
+            row = await self.find(guild.id, ch.id)
+            require(staff(row, user), "Ticket staff access required.")
+            require(
+                not await db.get(guild.id, "security", "emergency", False),
+                "Ticket changes paused during emergency mode.",
+            )
+            path = await self.transcript(ch, row)
+            await self.log(guild, user, action, ch.id, "Exported text")
+            return path
+        async with self.guild_locks[guild.id % len(self.guild_locks)]:
             row = await self.find(guild.id, ch.id)
             is_staff = staff(row, user)
             require(
@@ -535,14 +619,16 @@ class Tickets(commands.Cog):
                     "Ticket is closed or already claimed.",
                 )
                 await db.execute("UPDATE tickets SET claimed=? WHERE id=?", user.id, row["id"])
-            elif action == "transcript":
-                path = await self.transcript(ch, row)
-                await self.log(guild, user, action, ch.id, "Exported text")
-                return path
             elif action == "rename":
                 require(0 < len(value.strip()) <= 100, "Enter a channel name of 1–100 characters.")
                 await ch.edit(name=value, reason=f"Ticket rename by {user.id}")
             elif action in {"add", "remove"}:
+                if action == "add":
+                    require(
+                        row["status"] == "open"
+                        and await db.get(guild.id, "ticket_posting", row["id"]) is None,
+                        "Open the ticket before adding members.",
+                    )
                 member = guild.get_member(int(value))
                 require(
                     member
@@ -552,7 +638,9 @@ class Tickets(commands.Cog):
                 )
                 await ch.set_permissions(
                     member,
-                    overwrite=discord.PermissionOverwrite(view_channel=True, send_messages=True)
+                    overwrite=discord.PermissionOverwrite(
+                        view_channel=True, send_messages=True, read_message_history=True
+                    )
                     if action == "add"
                     else None,
                     reason=f"Ticket {action} by {user.id}",
@@ -581,13 +669,7 @@ class Tickets(commands.Cog):
                             row["creator"],
                         )
                         require(not active, "The opener already has another active ticket.")
-                opener = guild.get_member(row["creator"])
-                if opener:
-                    overwrite = ch.overwrites_for(opener)
-                    overwrite.send_messages = action in {"unlock", "reopen"}
-                    await ch.set_permissions(
-                        opener, overwrite=overwrite, reason=f"Ticket {action} by {user.id}"
-                    )
+                await self.posting_permissions(ch, row, action, user)
                 state = {"lock": "locked", "unlock": "open", "close": "closed", "reopen": "open"}[
                     action
                 ]
@@ -599,6 +681,9 @@ class Tickets(commands.Cog):
                     value[:1000],
                     row["id"],
                 )
+                if action in {"unlock", "reopen"}:
+                    await db.drop(guild.id, "ticket_posting", row["id"])
+                opener = guild.get_member(row["creator"])
                 if opener and action == "close":
                     with contextlib.suppress(discord.HTTPException):
                         await opener.send(
@@ -609,6 +694,7 @@ class Tickets(commands.Cog):
                 await self.transcript(ch, row)
                 await ch.delete(reason=f"Closed ticket deleted by {user.id}")
                 await db.execute("UPDATE tickets SET status='deleted' WHERE id=?", row["id"])
+                await db.drop(guild.id, "ticket_posting", row["id"])
             await self.log(guild, user, action, ch.id, value)
             return f"Ticket #{row['id']} · {action} completed."
 
@@ -638,7 +724,16 @@ class Tickets(commands.Cog):
                 return await accepted.followup.send(result, ephemeral=True)
             result = await self.act(i.guild, i.channel, i.user, action, value)
             if isinstance(result, Path):
-                await i.followup.send(file=discord.File(result), ephemeral=True)
+                if result.stat().st_size > i.filesize_limit:
+                    return await i.followup.send(
+                        "Transcript saved on the host. It exceeds this interaction’s upload limit.",
+                        ephemeral=True,
+                    )
+                file = discord.File(result)
+                try:
+                    await i.followup.send(file=file, ephemeral=True)
+                finally:
+                    file.close()
             else:
                 await i.followup.send(result, ephemeral=True)
         except (
@@ -657,7 +752,7 @@ class Tickets(commands.Cog):
 
     @ticket.command(name="lock")
     async def ticket_lock(self, ctx):
-        """Lock the current ticket to prevent opener replies."""
+        """Pause posting in the current ticket for participants."""
         result = await self.act(ctx.guild, ctx.channel, ctx.author, "lock")
         await reply(ctx, result)
 
@@ -687,25 +782,34 @@ class Tickets(commands.Cog):
 
     @ticket.command(name="add")
     async def ticket_add(self, ctx, member: discord.Member):
-        """Add the current ticket."""
+        """Give a member access to the current open ticket."""
         result = await self.act(ctx.guild, ctx.channel, ctx.author, "add", str(member.id))
         await reply(ctx, result)
 
     @ticket.command(name="remove")
     async def ticket_remove(self, ctx, member: discord.Member):
-        """Remove the current ticket."""
+        """Remove an additional member from the current ticket."""
         result = await self.act(ctx.guild, ctx.channel, ctx.author, "remove", str(member.id))
         await reply(ctx, result)
 
     @ticket.command(name="transcript")
     async def ticket_transcript(self, ctx):
-        """Transcript the current ticket."""
+        """Export the current ticket as a private text transcript."""
         result = await self.act(ctx.guild, ctx.channel, ctx.author, "transcript")
-        if ctx.interaction:
-            await reply(ctx, file=discord.File(result))
-        else:
-            await ctx.author.send(file=discord.File(result))
-            await reply(ctx, "Transcript delivered by DM.")
+        limit = ctx.interaction.filesize_limit if ctx.interaction else 10 * 1024 * 1024
+        if result.stat().st_size > limit:
+            return await reply(
+                ctx, "Transcript saved on the host. It exceeds Discord’s upload limit here."
+            )
+        file = discord.File(result)
+        try:
+            if ctx.interaction:
+                await reply(ctx, file=file)
+            else:
+                await ctx.author.send(file=file)
+                await reply(ctx, "Transcript delivered by DM.")
+        finally:
+            file.close()
 
     async def check_delete(self, guild, channel, user):
         row = await self.find(guild.id, channel.id)
@@ -714,7 +818,7 @@ class Tickets(commands.Cog):
 
     @ticket.command(name="delete")
     async def ticket_delete(self, ctx):
-        """Delete the current ticket."""
+        """Export and permanently delete a closed ticket after confirmation."""
         await self.check_delete(ctx.guild, ctx.channel, ctx.author)
         await confirmed(ctx, DELETE_PROMPT)
         result = await self.act(ctx.guild, ctx.channel, ctx.author, "delete")

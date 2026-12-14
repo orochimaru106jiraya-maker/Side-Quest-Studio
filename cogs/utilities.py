@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 from datetime import timedelta
 from time import monotonic
@@ -20,6 +21,8 @@ class Utility(commands.Cog):
 
     async def cog_unload(self):
         self.timers.cancel()
+        if task := self.timers.get_task():
+            await asyncio.gather(task, return_exceptions=True)
 
     @tasks.loop(seconds=10)
     async def timers(self):
@@ -29,7 +32,14 @@ class Utility(commands.Cog):
                     ch = g.get_channel_or_thread(job["channel"])
                     if ch:
                         try:
-                            await ch.send(f"<@{job['user']}> · Reminder: {job['text']}")
+                            await ch.send(
+                                f"<@{job['user']}> · Reminder: {job['text']}",
+                                allowed_mentions=discord.AllowedMentions(
+                                    users=[discord.Object(id=job["user"])],
+                                    everyone=False,
+                                    roles=False,
+                                ),
+                            )
                         except discord.NotFound:
                             pass
                         except discord.HTTPException:
@@ -326,8 +336,19 @@ class Utility(commands.Cog):
     async def permissions(self, ctx, member: discord.Member = None):
         """Display a member's effective permissions in this channel."""
         m = member or ctx.author
+        effective = ctx.channel.permissions_for(m)
+        guild_permissions = m.guild_permissions
         await listing(
-            ctx, f"Permissions · {m}", (p for p, v in ctx.channel.permissions_for(m) if v)
+            ctx,
+            f"Permissions · {m}",
+            [
+                f"Effective in {ctx.channel.mention}",
+                *(
+                    f"{p.replace('_', ' ').title()}{' · channel grant' if not getattr(guild_permissions, p) else ''}"
+                    for p, enabled in effective
+                    if enabled
+                ),
+            ],
         )
 
     @commands.hybrid_group(name="list", invoke_without_command=True, fallback="summary")

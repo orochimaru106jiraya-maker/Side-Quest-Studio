@@ -86,6 +86,31 @@ MIGRATIONS.append("""
 """)
 
 
+MIGRATIONS.append("""
+    CREATE INDEX warnings_guild_member ON warnings(guild,member,id);
+    CREATE TABLE voice_rooms (
+        channel INTEGER PRIMARY KEY, guild INTEGER NOT NULL, owner INTEGER NOT NULL,
+        private_base TEXT CHECK(private_base IS NULL OR json_valid(private_base))
+    );
+    CREATE INDEX voice_rooms_guild ON voice_rooms(guild);
+    CREATE TABLE giveaways (
+        message INTEGER PRIMARY KEY, guild INTEGER NOT NULL, channel INTEGER NOT NULL,
+        host INTEGER NOT NULL, prize TEXT NOT NULL, ends INTEGER NOT NULL,
+        winner_count INTEGER NOT NULL CHECK(winner_count BETWEEN 1 AND 10),
+        closed INTEGER NOT NULL DEFAULT 0 CHECK(closed IN (0,1)),
+        draws TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(draws) AND json_type(draws)='array'),
+        publish_after INTEGER
+    );
+    CREATE INDEX giveaways_due ON giveaways(closed,ends);
+    CREATE INDEX giveaways_publish ON giveaways(publish_after) WHERE publish_after IS NOT NULL;
+    CREATE TABLE giveaway_entries (
+        message INTEGER NOT NULL REFERENCES giveaways(message) ON DELETE CASCADE,
+        member INTEGER NOT NULL,
+        PRIMARY KEY(message,member)
+    );
+""")
+
+
 class Store:
     def __init__(self, path):
         self.path = Path(path)
@@ -149,13 +174,22 @@ class Store:
         return json.loads(row[0]) if row else default
 
     async def put(self, guild, section, key, value):
+        await self.put_many(guild, section, {key: value})
+
+    async def put_many(self, guild, section, values):
+        if not values:
+            return
         table = SECTION_TABLE.get(section, "settings")
+        slots = ",".join("(?,?,?,?)" for _ in values)
+        parameters = [
+            field
+            for key, value in values.items()
+            for field in (guild, section, str(key), json.dumps(value))
+        ]
         await self.execute(
-            f"INSERT INTO {table} VALUES(?,?,?,?) ON CONFLICT(guild,section,key) DO UPDATE SET value=excluded.value",
-            guild,
-            section,
-            str(key),
-            json.dumps(value),
+            f"INSERT INTO {table} VALUES {slots} "
+            "ON CONFLICT(guild,section,key) DO UPDATE SET value=excluded.value",
+            *parameters,
         )
 
     async def drop(self, guild, section, key):

@@ -47,3 +47,13 @@ The full registry executes through both mocked dispatch paths. The slash denial 
 | Migration and preflight | `core/storage.py`, `core/health.py` |
 | Inventory and documentation | `core/catalog.py`, `docs/COMMANDS.md`, `docs/COMMAND_PERMISSIONS.md`, `README.md` |
 | Coverage | `tests/test_command_permissions.py`, `tests/execution/harness.py`, `tests/execution/inventory.txt`, `tests/execution/test_permissions.py`, `tests/test_configuration.py`, `tests/test_dashboard.py`, `tests/test_ticket_panel.py` |
+
+## Milestone 4 coverage
+
+The [current command reference](COMMANDS.md) lists 294 canonical paths. All 285 Milestone 3 paths are retained. The added voice, giveaway, and welcome destination commands use the same guild defaults, parent rules, and per-command restrictions as older commands. The help and configuration menus read a permission snapshot for the current render. Actual command execution checks the current rules.
+
+- **Voice.** `/voice setup` requires Manage Server. `/voice edit` and `/voice transfer` also require that the caller is the recorded owner of the current temporary room. The bot needs the appropriate channel and movement permissions. Discord channel privacy and the command-role rules apply independently.
+- **Giveaways.** `/giveaway start`, `/giveaway end`, and `/giveaway reroll` require Manage Server. End and reroll require confirmation. Entering through the persistent button checks the `giveaway` root policy and matches the server, channel, and announcement. Giveaway status requires the ability to view the announcement channel.
+- **Welcome.** `/welcome destination` inherits Manage Server and the configured rules on `welcome`.
+
+SQLite schema 6 adds workflow tables and an index without changing existing command policy rows. See the [Milestone 4 feature and verification report](MILESTONE_4.md).

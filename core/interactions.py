@@ -9,6 +9,17 @@ log = logging.getLogger("cosmic")
 
 
 class CommandTree(app_commands.CommandTree):
+    def _from_interaction(self, interaction):
+        # Use the same task lifecycle as gateway listeners so a callback can finish
+        # its database writes during shutdown.
+        self.client._schedule_event(self._invoke, "application_command", interaction)
+
+    async def _invoke(self, interaction):
+        try:
+            await self._call(interaction)
+        except app_commands.AppCommandError as exc:
+            await self._dispatch_error(interaction, exc)
+
     async def interaction_check(self, interaction):
         # Acknowledge before Discord.py resolves the command, runs checks or converts arguments.
         # Autocomplete requires its own response and cannot be deferred.

@@ -130,6 +130,15 @@ Discord’s standard bot API does not expose members’ invoices or private bill
 | --- | --- | --- | --- | --- |
 | `!help [search]` | `/help` | Guild member | Member | Browse categories or search by command name, alias, or description. Prefix aliases: commands. |
 
+## Giveaways
+
+| Prefix usage | Slash path | Classification | Access | Function |
+| --- | --- | --- | --- | --- |
+| `!giveaway [message_id]` | `/giveaway status` | Guild member | Member | View a giveaway by its announcement ID, or show how to enter. |
+| `!giveaway end <message_id>` | `/giveaway end` | Native permission | manage_guild | Close a giveaway early and draw winners after confirmation. |
+| `!giveaway reroll <message_id>` | `/giveaway reroll` | Native permission | manage_guild | Draw again from entrants who have never won this giveaway. |
+| `!giveaway start <channel> <minutes> <winners> <prize>` | `/giveaway start` | Native permission | manage_guild | Post a free-entry giveaway that closes at the selected time. |
+
 ## Media
 
 | Prefix usage | Slash path | Classification | Access | Function |
@@ -147,7 +156,7 @@ Discord’s standard bot API does not expose members’ invoices or private bill
 
 | Prefix usage | Slash path | Classification | Access | Function |
 | --- | --- | --- | --- | --- |
-| `!audit [member]` | `/audit` | Native permission | view_audit_log | Browse recent moderation and command history, optionally for one member. |
+| `!audit [member] ["all"\|"moderation"\|"warnings"\|"commands"=all] [limit=300]` | `/audit` | Native permission | view_audit_log | Browse server history or active warnings. Filter by member and category. |
 | `!ban <member> <reason>` | `/ban` | Native permission | ban_members | Ban a lower-ranked member after confirmation. |
 | `!chatban <member> <reason>` | `/chatban` | Native permission | administrator | Restrict text permissions across existing channels. |
 | `!chatbanlist` | `/chatbanlist` | Native permission | moderate_members | List members with tracked chatban restrictions. |
@@ -229,7 +238,7 @@ Discord’s standard bot API does not expose members’ invoices or private bill
 | `!topcheck enable` | `/topcheck enable` | Native permission | manage_roles | Configure the optional hierarchy inspection command. |
 | `!topcheck status` | `/topcheck status` | Native permission | manage_roles | Inspect the optional hierarchy inspection command. |
 | `!vanityroles` | `/vanityroles config` | Native permission | administrator | Inspect opt-in custom status phrase roles (requires presence intent). |
-| `!vanityroles reset` | `/vanityroles reset` | Native permission | administrator | Clear status role settings without altering existing members. |
+| `!vanityroles reset` | `/vanityroles reset` | Native permission | administrator | Clear status role settings. Tracked grants reconcile on presence updates. |
 | `!vanityroles setup <role> <phrase>` | `/vanityroles setup` | Native permission | administrator | Associate a visible custom status phrase with an ordinary role. |
 | `!vanityroles show` | `/vanityroles show` | Native permission | administrator | Show the configured vanity role and phrase. |
 | `!vanityroles stats` | `/vanityroles stats` | Native permission | administrator | Count current holders of the configured status role. |
@@ -282,20 +291,20 @@ Discord’s standard bot API does not expose members’ invoices or private bill
 | Prefix usage | Slash path | Classification | Access | Function |
 | --- | --- | --- | --- | --- |
 | `!ticket` | `/ticket status` | Guild member | Member | Show the current ticket's number, state and claim. |
-| `!ticket add <member>` | `/ticket add` | Ticket access | ticket staff | Add the current ticket. |
+| `!ticket add <member>` | `/ticket add` | Ticket access | ticket staff | Give a member access to the current open ticket. |
 | `!ticket categories` | `/ticket categories` | Native permission | administrator | List the saved ticket category names and their destination categories. |
 | `!ticket claim` | `/ticket claim` | Ticket access | ticket staff | Claim the current ticket. |
 | `!ticket close <value>` | `/ticket close` | Ticket access | opener or ticket staff | Close the current ticket. |
 | `!ticket controls` | `/ticket controls` | Ticket access | ticket staff | Repost persistent controls in an existing ticket channel. |
-| `!ticket delete` | `/ticket delete` | Ticket access | ticket staff | Delete the current ticket. |
-| `!ticket lock` | `/ticket lock` | Ticket access | ticket staff | Lock the current ticket to prevent opener replies. |
+| `!ticket delete` | `/ticket delete` | Ticket access | ticket staff | Export and permanently delete a closed ticket after confirmation. |
+| `!ticket lock` | `/ticket lock` | Ticket access | ticket staff | Pause posting in the current ticket for participants. |
 | `!ticket panel <channel> <title> <description> [categories] ["buttons"\|"select"=buttons] [color=#9b59b6] [thumbnail] [image] [footer=Cosmic ki baddie]` | `/ticket panel` | Native permission | administrator | Publish a panel. Separate categories with \| and optional label, emoji, style with ~. |
-| `!ticket remove <member>` | `/ticket remove` | Ticket access | ticket staff | Remove the current ticket. |
+| `!ticket remove <member>` | `/ticket remove` | Ticket access | ticket staff | Remove an additional member from the current ticket. |
 | `!ticket rename <value>` | `/ticket rename` | Ticket access | ticket staff | Rename the current ticket. |
 | `!ticket reopen` | `/ticket reopen` | Ticket access | ticket staff | Reopen the current ticket. |
 | `!ticket setup <name> <staff_role> <parent> [one_open=True] [welcome=Describe how the team can help.]` | `/ticket setup` | Native permission | administrator | Save a ticket category, private staff role, channel category and greeting. |
 | `!ticket stats` | `/ticket stats` | Native permission | manage_guild | View server ticket counts by status. |
-| `!ticket transcript` | `/ticket transcript` | Ticket access | ticket staff | Transcript the current ticket. |
+| `!ticket transcript` | `/ticket transcript` | Ticket access | ticket staff | Export the current ticket as a private text transcript. |
 | `!ticket unlock` | `/ticket unlock` | Ticket access | ticket staff | Unlock the current ticket. |
 
 ## Utility
@@ -351,6 +360,15 @@ Discord’s standard bot API does not expose members’ invoices or private bill
 | `!utility timer <minutes> <text>` | `/utility timer` | Guild member | Member | Save a channel reminder due in up to seven days. |
 | `!utility tts <text>` | `/utility tts` | Native permission | send_tts_messages | Send a short Discord text-to-speech message. |
 
+## Voice Management
+
+| Prefix usage | Slash path | Classification | Access | Function |
+| --- | --- | --- | --- | --- |
+| `!voice` | `/voice status` | Guild member | Member | Find the join-to-create lobby and your temporary room. |
+| `!voice edit [name] [limit] [private]` | `/voice edit` | Guild member | Member | Rename your room, set a user limit (0 for unlimited), or change its privacy. |
+| `!voice setup <lobby> <category> [enabled=True]` | `/voice setup` | Native permission | manage_guild | Set the Discord voice lobby and destination category, or turn creation off. |
+| `!voice transfer <member>` | `/voice transfer` | Guild member | Member | Give control of your temporary room to another member already in it. |
+
 ## Welcome & Goodbye
 
 | Prefix usage | Slash path | Classification | Access | Function |
@@ -365,6 +383,7 @@ Discord’s standard bot API does not expose members’ invoices or private bill
 | `!goodbye setup <channel> <message>` | `/goodbye setup` | Native permission | manage_guild | Set the goodbye channel and message and enable delivery. |
 | `!welcome` | `/welcome status` | Native permission | manage_guild | View the current welcome template. |
 | `!welcome channel <channel>` | `/welcome channel` | Native permission | manage_guild | Set the welcome destination. |
+| `!welcome destination <channel> ["save"\|"preview"\|"remove"=save] [message]` | `/welcome destination` | Native permission | manage_guild | Save, preview or remove an additional welcome destination. |
 | `!welcome disable` | `/welcome disable` | Native permission | manage_guild | disable welcome delivery. |
 | `!welcome embed <enabled> [color=#9b59b6] [image] [thumbnail] [footer=Cosmic ki baddie]` | `/welcome embed` | Native permission | manage_guild | Configure embed styling or switch to plain text. |
 | `!welcome enable` | `/welcome enable` | Native permission | manage_guild | enable welcome delivery. |

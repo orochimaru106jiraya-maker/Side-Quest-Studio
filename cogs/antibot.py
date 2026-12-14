@@ -1,5 +1,6 @@
 from typing import Literal
 
+import discord
 from discord.ext import commands
 
 from core.access import gated, require
@@ -94,7 +95,12 @@ class AntiBot(commands.Cog, name="Security"):
             and not await db.get(gid, "trusted_bots", member.id)
             and member.top_role < member.guild.me.top_role
         ):
-            await member.kick(reason="Server anti-bot join restriction")
+            try:
+                await member.kick(reason="Server anti-bot join restriction")
+            except discord.HTTPException as exc:
+                detail = f"Could not remove untrusted bot {member.id} (Discord {exc.code})."
+                await db.audit(gid, None, "bot kick failed", member.id, detail)
+                self.bot.dispatch("cosmic_log", member.guild, "security", detail)
 
 
 async def setup(bot):

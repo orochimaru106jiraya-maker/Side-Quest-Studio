@@ -114,6 +114,10 @@ extraowner reset
 extraowner set
 extraowner view
 give
+giveaway
+giveaway end
+giveaway reroll
+giveaway start
 goodbye
 goodbye channel
 goodbye disable
@@ -271,9 +275,14 @@ vanityroles toggle
 vcban
 vcbanlist
 vcunban
+voice
+voice edit
+voice setup
+voice transfer
 warn
 welcome
 welcome channel
+welcome destination
 welcome disable
 welcome embed
 welcome enable

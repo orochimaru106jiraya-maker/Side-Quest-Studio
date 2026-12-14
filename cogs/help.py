@@ -1,7 +1,11 @@
+from copy import copy
+from itertools import product
+
 import discord
 from discord.ext import commands
 
 from core.access import gated
+from core.permissions import native_permissions
 from core.ui import Pages, pages, reply
 
 
@@ -14,7 +18,7 @@ def category(cmd):
 
 
 def details(cmd, prefix):
-    perms = [x.extras["permission"] for x in [cmd, *cmd.parents] if "permission" in x.extras]
+    perms = [flag.replace("_", " ").title() for flag in native_permissions(cmd)]
     authority = cmd.extras.get("authority")
     if authority:
         perms.append(authority)
@@ -39,19 +43,42 @@ def details(cmd, prefix):
                 }.get(param.name, param.name)
             )
     example = " ".join([prefix + cmd.qualified_name, *args])
-    slash = "/" + cmd.qualified_name
-    if getattr(cmd, "fallback", None):
-        slash += " " + cmd.fallback
-    return f"**{usage}** · `{slash}`\n{cmd.short_doc or cmd.description}\nPermission: {', '.join(perms) or 'Member'} · Example: `{example}`"
+    return (
+        f"**{usage}** · `{slash_path(cmd)}`\n{cmd.short_doc or cmd.description}\n"
+        f"Permission: {', '.join(perms) or 'Member'} · Example: `{example}`"
+    )
+
+
+def slash_path(cmd):
+    suffix = getattr(cmd, "fallback", None)
+    return "/" + cmd.qualified_name + (" " + suffix if suffix else "")
+
+
+def matches(cmd, search, prefix):
+    term = " ".join(
+        search.strip().casefold().removeprefix("/").removeprefix(prefix.casefold()).split()
+    )
+    candidates = [slash_path(cmd).removeprefix("/"), cmd.short_doc, category(cmd)]
+    path = [*reversed(cmd.parents), cmd]
+    candidates.extend(" ".join(names) for names in product(*([c.name, *c.aliases] for c in path)))
+    if cmd.root_parent and cmd.root_parent.name in ("info", "utility"):
+        candidates.extend((cmd.name, *cmd.aliases))
+    return any(term in candidate.casefold() for candidate in candidates)
 
 
 async def visible(ctx):
+    preview = copy(ctx)
+    if ctx.guild is not None:
+        preview._permission_preview = (
+            await ctx.bot.db.get(ctx.guild.id, "security", "emergency", False),
+            await ctx.bot.permissions.rules(ctx.guild.id),
+        )
     result = []
     for cmd in sorted(ctx.bot.walk_commands(), key=lambda c: c.qualified_name):
         if cmd.hidden:
             continue
         try:
-            if await commands.Command.can_run(cmd, ctx):
+            if await commands.Command.can_run(cmd, preview):
                 result.append(cmd)
         except commands.CommandError:
             continue
@@ -84,11 +111,13 @@ class General(commands.Cog):
         prefix = await ctx.bot.db.get(ctx.guild.id, "general", "prefix", ctx.bot.default_prefix)
         sections = {}
         for cmd in await visible(ctx):
-            names = [cmd.qualified_name, *cmd.aliases, cmd.short_doc]
-            if search.casefold() in " ".join(names).casefold():
+            if matches(cmd, search, prefix):
                 sections.setdefault(category(cmd), []).append(details(cmd, prefix))
         if not sections:
-            return await reply(ctx, "No matching commands available to you.")
+            return await reply(
+                ctx,
+                "No available commands match. Try a shorter name or run /help without a search.",
+            )
         menu = HelpMenu(ctx, {k: pages(k, v) for k, v in sections.items()})
         await reply(ctx, embed=menu.pages[0], view=menu)
 

@@ -1,5 +1,6 @@
 from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
+from typing import Literal
 
 import discord
 from discord.ext import commands
@@ -168,14 +169,44 @@ class Moderation(commands.Cog):
 
     @gated("view_audit_log")
     @commands.hybrid_command()
-    async def audit(self, ctx, member: discord.Member = None):
-        """Browse recent moderation and command history, optionally for one member."""
-        rows = await ctx.bot.db.rows(
-            "SELECT * FROM history WHERE guild=? AND (? IS NULL OR target=?) ORDER BY id DESC LIMIT 300",
-            ctx.guild.id,
-            member and member.id,
-            member and member.id,
-        )
+    async def audit(
+        self,
+        ctx,
+        member: discord.Member = None,
+        category: Literal["all", "moderation", "warnings", "commands"] = "all",
+        limit: commands.Range[int, 1, 300] = 300,
+    ):
+        """Browse server history or active warnings. Filter by member and category."""
+        guild_id = ctx.guild.id
+        target = member and member.id
+        if category == "warnings":
+            rows = await ctx.bot.db.rows(
+                "SELECT id,at,actor,member AS target,reason,'warning' AS action FROM warnings "
+                "WHERE guild=? AND (? IS NULL OR member=?) ORDER BY id DESC LIMIT ?",
+                guild_id,
+                target,
+                target,
+                limit,
+            )
+        else:
+            condition = {
+                "all": "",
+                "commands": " AND (action LIKE 'command %' OR action LIKE 'failed %')",
+                "moderation": (
+                    " AND action IN ('ban','kick','mute','unmute','unban','unbanall','warn',"
+                    "'clearwarns','nick','purge','clear reactions','automod')"
+                ),
+            }[category]
+            rows = await ctx.bot.db.rows(
+                "SELECT id,at,action,actor,target,reason FROM history "
+                "WHERE guild=? AND (? IS NULL OR target=?)"
+                + condition
+                + " ORDER BY id DESC LIMIT ?",
+                guild_id,
+                target,
+                target,
+                limit,
+            )
 
         def local(utc):
             return (
@@ -187,9 +218,10 @@ class Moderation(commands.Cog):
 
         await listing(
             ctx,
-            "Server audit",
+            "Active warnings" if category == "warnings" else "Server audit",
             [
-                f"{local(r['at'])} · {r['action']} · actor {r['actor']} · {r['target'] or ''} {r['reason'] or ''}"
+                f"#{r['id']} · {local(r['at'])} · {r['action']} · actor {r['actor'] or 'bot'}"
+                f" · target {r['target'] or '—'}\n{r['reason'] or 'No reason recorded.'}"
                 for r in rows
             ],
         )

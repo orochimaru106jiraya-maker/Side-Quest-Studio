@@ -248,7 +248,7 @@ class Migration(unittest.IsolatedAsyncioTestCase):
                 db.commit()
             migrated = await Store(path).open()
             try:
-                self.assertEqual((await migrated.one("PRAGMA user_version"))[0], 5)
+                self.assertEqual((await migrated.one("PRAGMA user_version"))[0], len(MIGRATIONS))
                 self.assertEqual(await migrated.rows("PRAGMA foreign_key_check"), [])
                 rows = await migrated.rows(
                     "SELECT guild,command,policy,roles FROM command_permission_rules ORDER BY guild"

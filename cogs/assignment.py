@@ -258,10 +258,21 @@ class Assignment(commands.Cog, name="Auto Roles"):
         async with db.lock:
             tracked = set(await db.get(gid, "activity_role_members", member.id, []))
             rules = await db.entries(gid, "activity_roles")
+            spotify = await db.get(gid, "autoroles", "spotify")
+            vanity = await db.entries(gid, "vanity")
             activities = () if member.status == discord.Status.offline else member.activities
             matching = {
                 int(rid) for rid, rule in rules.items() if matches_activity(activities, rule)
             }
+            if spotify and any(isinstance(a, discord.Spotify) for a in activities):
+                matching.add(spotify)
+            if (
+                vanity.get("enabled")
+                and vanity.get("role")
+                and activities
+                and self.matches(member, vanity)
+            ):
+                matching.add(vanity["role"])
             current = {r.id for r in member.roles}
             for rid in (matching - current) | (tracked - matching):
                 role = member.guild.get_role(rid)
@@ -288,22 +299,6 @@ class Assignment(commands.Cog, name="Auto Roles"):
         if after.bot:
             return
         await self.sync_activity_roles(after)
-        if after.status == discord.Status.offline:
-            return
-        db = self.bot.db
-        spotify = await db.get(after.guild.id, "autoroles", "spotify")
-        if spotify:
-            await self.assign(
-                after,
-                spotify,
-                any(isinstance(a, discord.Spotify) for a in after.activities),
-                "Spotify activity",
-            )
-        vanity = await db.entries(after.guild.id, "vanity")
-        if vanity.get("enabled") and vanity.get("role"):
-            await self.assign(
-                after, vanity["role"], self.matches(after, vanity), "Server status role"
-            )
 
     def matches(self, m, cfg):
         return any(
@@ -332,8 +327,9 @@ class Assignment(commands.Cog, name="Auto Roles"):
         require(ctx.bot.intents.presences, "Enable presence intent first.")
         async with ctx.bot.db.lock:
             await self.check_activity_role(ctx, role, "vanity")
-            for k, v in {"role": role.id, "phrase": phrase, "enabled": True}.items():
-                await ctx.bot.db.put(ctx.guild.id, "vanity", k, v)
+            await ctx.bot.db.put_many(
+                ctx.guild.id, "vanity", {"role": role.id, "phrase": phrase, "enabled": True}
+            )
         await reply(ctx, "Status role enabled.")
 
     @vanityroles.command(name="toggle")
@@ -344,7 +340,7 @@ class Assignment(commands.Cog, name="Auto Roles"):
 
     @vanityroles.command(name="reset")
     async def vanity_reset(self, ctx):
-        """Clear status role settings without altering existing members."""
+        """Clear status role settings. Tracked grants reconcile on presence updates."""
         await confirmed(ctx, "Clear vanity role settings?")
         await ctx.bot.db.clear(ctx.guild.id, "vanity")
         await reply(ctx, "Settings cleared.")
@@ -515,14 +511,25 @@ class Assignment(commands.Cog, name="Auto Roles"):
 
     async def reaction(self, p, action):
         g = self.bot.get_guild(p.guild_id)
-        m = g and g.get_member(p.user_id)
-        if not m or m.bot:
+        if not g:
             return
-        cfg = await self.bot.db.get(g.id, "role_panels", p.message_id)
-        if cfg and cfg["layout"] == "reactions":
-            ids = [r["id"] for r in cfg["items"] if r["emoji"] == str(p.emoji)]
-            if ids:
-                await self.apply(m, p.message_id, ids, action)
+        db = self.bot.db
+        cfg = await db.get(g.id, "role_panels", p.message_id)
+        if not cfg or cfg["layout"] != "reactions":
+            return
+        ids = [r["id"] for r in cfg["items"] if r["emoji"] == str(p.emoji)]
+        if not ids:
+            return
+        try:
+            member = getattr(p, "member", None) or g.get_member(p.user_id)
+            if member is None:
+                member = await g.fetch_member(p.user_id)
+            if not member.bot:
+                await self.apply(member, p.message_id, ids, action)
+        except discord.NotFound:
+            return
+        except (commands.CheckFailure, discord.HTTPException) as exc:
+            await db.audit(g.id, None, "reaction role failed", p.user_id, str(exc)[:500])
 
     @commands.Cog.listener()
     async def on_raw_reaction_add(self, p):

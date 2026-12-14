@@ -1,3 +1,4 @@
+import asyncio
 from typing import Literal
 
 import discord
@@ -37,7 +38,7 @@ async def member_role(ctx, member, role, adding, reason, minutes=None):
             await (member.add_roles if adding else member.remove_roles)(
                 role, reason=audit_reason(ctx, reason)
             )
-        except discord.Forbidden:
+        except discord.HTTPException:
             if minutes is not None:
                 await db.drop(ctx.guild.id, "temp_roles", key)
             raise
@@ -55,6 +56,8 @@ class Management(commands.Cog, name="Server Management"):
 
     async def cog_unload(self):
         self.expiry.cancel()
+        if task := self.expiry.get_task():
+            await asyncio.gather(task, return_exceptions=True)
 
     @tasks.loop(seconds=60)
     async def expiry(self):
@@ -90,8 +93,10 @@ class Management(commands.Cog, name="Server Management"):
             ctx,
             role.name,
             [
-                f"Position {role.position} · {len(role.members)} members",
-                *[p for p, v in role.permissions if v],
+                f"Position {role.position} · {len(role.members)} cached members",
+                f"Your top role: {ctx.author.top_role.position} · Bot top role: {ctx.guild.me.top_role.position}",
+                f"Assignable by the bot: {'Yes' if role.is_assignable() else 'No'}",
+                *[p.replace("_", " ").title() for p, v in role.permissions if v],
             ],
         )
 
@@ -305,14 +310,21 @@ class Management(commands.Cog, name="Server Management"):
             and (role in m.roles) != add
         ]
         await confirmed(ctx, f"Apply {role} change to up to {len(members)} members?")
-        count = 0
+        count, blocked, failed = 0, 0, 0
         for m in members:
             try:
                 await member_role(ctx, m, role, add, "Bulk role management")
-            except (commands.CheckFailure, discord.Forbidden):
-                continue
-            count += 1
-        await reply(ctx, f"Changed {count} of {len(members)} matched members.")
+            except commands.CheckFailure:
+                blocked += 1
+            except discord.HTTPException:
+                failed += 1
+            else:
+                count += 1
+        await reply(
+            ctx,
+            f"Changed {count} of {len(members)} matched members. "
+            f"Skipped by permission or role order: {blocked}. Discord failures: {failed}.",
+        )
 
     @gated("administrator")
     @role.command(name="all")

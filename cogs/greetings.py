@@ -1,10 +1,15 @@
+import logging
 import re
+from typing import Literal
+from urllib.parse import urlsplit
 
 import discord
 from discord.ext import commands
 
-from core.access import gated
+from core.access import gated, require
 from core.ui import card, reply
+
+log = logging.getLogger("cosmic")
 
 DEFAULT = {"welcome": "Welcome {user} to {server}!", "goodbye": "{username} left {server}."}
 FIELDS = {
@@ -55,18 +60,56 @@ def output(kind, cfg, member, template=None):
     return {"embed": embed}
 
 
+def image_url(value):
+    if not value:
+        return ""
+    try:
+        url = urlsplit(value)
+        require(
+            url.scheme in {"http", "https"}
+            and url.hostname
+            and not url.username
+            and len(value) <= 2048
+            and not any(c.isspace() for c in value),
+            "Enter a public HTTP or HTTPS image URL, or leave the option blank.",
+        )
+    except ValueError as exc:
+        raise commands.BadArgument("Enter a valid HTTP or HTTPS image URL.") from exc
+    return value
+
+
 class Greetings(commands.Cog, name="Welcome & Goodbye"):
     def __init__(self, bot):
         self.bot = bot
 
     async def send_greeting(self, member, kind):
         cfg = await self.bot.db.entries(member.guild.id, kind)
-        if cfg.get("enabled") and (channel := member.guild.get_channel(cfg.get("channel"))):
-            if kind == "welcome" and await self.bot.db.get(
-                member.guild.id, "welcome_bypass", member.id
-            ):
-                return
-            await channel.send(**output(kind, cfg, member))
+        guild = member.guild
+        if not cfg.get("enabled"):
+            return
+        if kind == "welcome" and await self.bot.db.get(guild.id, "welcome_bypass", member.id):
+            return
+        destinations = {}
+        if cfg.get("channel"):
+            destinations[cfg["channel"]] = cfg
+        if kind == "welcome":
+            additional = await self.bot.db.entries(guild.id, "welcome_destinations")
+            for key, settings in additional.items():
+                destinations[int(key)] = cfg | settings
+        for channel_id, settings in destinations.items():
+            channel = guild.get_channel(channel_id)
+            if channel is None:
+                continue
+            try:
+                await channel.send(**output(kind, settings, member))
+            except discord.HTTPException as exc:
+                log.warning(
+                    "%s delivery failed in guild %s, channel %s (Discord %s)",
+                    kind,
+                    guild.id,
+                    channel_id,
+                    exc.code,
+                )
 
     @commands.Cog.listener()
     async def on_member_join(self, member):
@@ -90,9 +133,47 @@ class Greetings(commands.Cog, name="Welcome & Goodbye"):
     ):
         """Set the welcome channel and message and enable delivery."""
         render(message, ctx.author)
-        for key, value in {"channel": channel.id, "message": message, "enabled": True}.items():
-            await ctx.bot.db.put(ctx.guild.id, "welcome", key, value)
+        await ctx.bot.db.put_many(
+            ctx.guild.id, "welcome", {"channel": channel.id, "message": message, "enabled": True}
+        )
         await reply(ctx, "Greeting saved and enabled.")
+
+    @welcome.command(name="destination")
+    async def destination(
+        self,
+        ctx,
+        channel: discord.TextChannel,
+        operation: Literal["save", "preview", "remove"] = "save",
+        *,
+        message: commands.Range[str, 1, 1800] = None,
+    ):
+        """Save, preview or remove an additional welcome destination."""
+        db, guild = ctx.bot.db, ctx.guild.id
+        cfg = await db.entries(guild, "welcome")
+        if operation == "preview":
+            saved = await db.get(guild, "welcome_destinations", channel.id, {})
+            return await reply(ctx, **output("welcome", cfg | saved, ctx.author, message))
+        if operation == "remove":
+            removed = await db.drop(guild, "welcome_destinations", channel.id)
+            return await reply(
+                ctx,
+                "Destination removed." if removed else "No additional destination was saved there.",
+            )
+        if message:
+            render(message, ctx.author)
+        async with db.lock:
+            existing = await db.entries(guild, "welcome_destinations")
+            require(
+                str(channel.id) in existing or len(existing) < 5,
+                "Use up to five additional welcome destinations.",
+            )
+            await db.put(
+                guild, "welcome_destinations", channel.id, {"message": message} if message else {}
+            )
+        status = "Welcome destination saved."
+        if not cfg.get("enabled"):
+            status += " Use /welcome enable to start delivery."
+        await reply(ctx, status)
 
     @welcome.command(name="message")
     async def message_welcome(self, ctx, *, message: commands.Range[str, 1, 1800]):
@@ -118,14 +199,17 @@ class Greetings(commands.Cog, name="Welcome & Goodbye"):
         footer: str = "Cosmic ki baddie",
     ):
         """Configure embed styling or switch to plain text."""
-        for key, value in {
-            "embed": enabled,
-            "color": color.value,
-            "image": image,
-            "thumbnail": thumbnail,
-            "footer": footer[:2048],
-        }.items():
-            await ctx.bot.db.put(ctx.guild.id, "welcome", key, value)
+        await ctx.bot.db.put_many(
+            ctx.guild.id,
+            "welcome",
+            {
+                "embed": enabled,
+                "color": color.value,
+                "image": image_url(image),
+                "thumbnail": image_url(thumbnail),
+                "footer": footer[:2048],
+            },
+        )
         await reply(ctx, "Embed style saved.")
 
     @welcome.command(name="preview")
@@ -164,8 +248,9 @@ class Greetings(commands.Cog, name="Welcome & Goodbye"):
     ):
         """Set the goodbye channel and message and enable delivery."""
         render(message, ctx.author)
-        for key, value in {"channel": channel.id, "message": message, "enabled": True}.items():
-            await ctx.bot.db.put(ctx.guild.id, "goodbye", key, value)
+        await ctx.bot.db.put_many(
+            ctx.guild.id, "goodbye", {"channel": channel.id, "message": message, "enabled": True}
+        )
         await reply(ctx, "Greeting saved and enabled.")
 
     @goodbye.command(name="message")
@@ -192,14 +277,17 @@ class Greetings(commands.Cog, name="Welcome & Goodbye"):
         footer: str = "Cosmic ki baddie",
     ):
         """Configure embed styling or switch to plain text."""
-        for key, value in {
-            "embed": enabled,
-            "color": color.value,
-            "image": image,
-            "thumbnail": thumbnail,
-            "footer": footer[:2048],
-        }.items():
-            await ctx.bot.db.put(ctx.guild.id, "goodbye", key, value)
+        await ctx.bot.db.put_many(
+            ctx.guild.id,
+            "goodbye",
+            {
+                "embed": enabled,
+                "color": color.value,
+                "image": image_url(image),
+                "thumbnail": image_url(thumbnail),
+                "footer": footer[:2048],
+            },
+        )
         await reply(ctx, "Embed style saved.")
 
     @goodbye.command(name="preview")

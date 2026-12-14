@@ -23,7 +23,10 @@ RULES = (
     "word",
 )
 URL = re.compile(r"https?://[^\s<>]+", re.I)
-INVITE = re.compile(r"(?:discord\.gg/|discord(?:app)?\.com/invite/)([\w-]+)", re.I)
+INVITE = re.compile(
+    r"(?<![\w./-])(?:https?://)?(?:www\.)?(?:discord\.gg/|discord(?:app)?\.com/invite/)([A-Za-z0-9-]+)",
+    re.I,
+)
 EMOJI = re.compile(r"<a?:\w+:\d+>|[\U0001F300-\U0001FAFF]")
 Rule = Literal[
     "flood", "duplicate", "mentions", "massmention", "link", "invite", "emoji", "attachment", "word"
@@ -250,8 +253,11 @@ class Filters(commands.Cog, name="AutoMod"):
     @am_allow.command(name="invite")
     async def allow_invite(self, ctx, value: str, allowed: bool = True):
         """Allow or remove an exact invite code."""
-        key = "invite/" + value.casefold()
-        await ctx.bot.db.put(ctx.guild.id, "allow", key, allowed)
+        value = value.strip()
+        match = INVITE.fullmatch(value)
+        code = match[1] if match else value
+        require(re.fullmatch(r"[A-Za-z0-9-]{1,100}", code), "Enter a Discord invite code or URL.")
+        await ctx.bot.db.put(ctx.guild.id, "allow", "invite/" + code, allowed)
         await reply(ctx, "Allow list updated.")
 
     @commands.Cog.listener()
@@ -270,8 +276,11 @@ class Filters(commands.Cog, name="AutoMod"):
             for k in [f"user/{ids[0]}", f"channel/{m.channel.id}", *(f"role/{r}" for r in ids[1:])]
         ):
             return
-        allow = await db.entries(gid, "allow")
-        words = await db.entries(gid, "badwords")
+        enabled = {rule for rule in RULES if cfg.get("rule_" + rule, True)}
+        if not enabled:
+            return
+        allow = await db.entries(gid, "allow") if enabled & {"link", "invite"} else {}
+        words = await db.entries(gid, "badwords") if "word" in enabled else {}
         bypass = await db.entries(gid, "word_bypass") if words else {}
         text = m.content.casefold()
         now = monotonic()
@@ -282,28 +291,33 @@ class Filters(commands.Cog, name="AutoMod"):
             self.windows.popitem(last=False)
         while history and now - history[0][0] > 20:
             history.popleft()
-        attachments = tuple(a.filename.casefold() for a in m.attachments)
         hosts = []
-        for url in URL.findall(text):
-            try:
-                hosts.append(urlsplit(url).hostname or "")
-            except ValueError:
-                hosts.append("")
+        if "link" in enabled:
+            for url in URL.findall(m.content):
+                try:
+                    hosts.append(urlsplit(url).hostname or "")
+                except ValueError:
+                    hosts.append("")
         signals = {
             "flood": 1,
             "duplicate": text,
             "mentions": len(m.mentions) + len(m.role_mentions),
             "massmention": int(m.mention_everyone),
             "link": int(any(not allow.get("link/" + h) for h in hosts)),
-            "invite": int(any(not allow.get("invite/" + v) for v in INVITE.findall(text))),
-            "emoji": len(EMOJI.findall(text)),
-            "attachment": attachments,
+            "invite": int(
+                "invite" in enabled
+                and any(not allow.get("invite/" + code) for code in INVITE.findall(m.content))
+            ),
+            "emoji": len(EMOJI.findall(text)) if "emoji" in enabled else 0,
+            "attachment": tuple(a.filename.casefold() for a in m.attachments)
+            if "attachment" in enabled
+            else (),
             "word": int(not any(i in bypass for i in ids) and prohibited(text, words)),
         }
         history.append((now, signals))
         hits = []
         for rule in RULES:
-            if not cfg.get("rule_" + rule, True) or not signals[rule]:
+            if rule not in enabled or not signals[rule]:
                 continue
             score = (
                 sum(s[rule] == signals[rule] for _, s in history)
@@ -327,9 +341,13 @@ class Filters(commands.Cog, name="AutoMod"):
             ):
                 if action == "delete":
                     await m.delete()
+                elif m.author.guild_permissions.administrator:
+                    report += " · timeout skipped for administrator"
+                    action = "log"
                 else:
                     await m.author.timeout(timedelta(minutes=cfg.get("minutes", 5)), reason=report)
-                report += " · " + action
+                if action != "log":
+                    report += " · " + action
         except discord.HTTPException as exc:
             report += f" · rejected ({exc.code})"
         await db.audit(gid, None, "automod", m.author.id, report)

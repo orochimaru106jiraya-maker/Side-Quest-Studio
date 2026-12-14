@@ -84,7 +84,7 @@ class PermissionManager:
             for row in rows
         }
 
-    async def check(self, guild, member, channel, command):
+    async def check(self, guild, member, channel, command, *, preview=None):
         if guild is None:
             raise commands.NoPrivateMessage()
         owner = member.id == guild.owner_id
@@ -94,11 +94,16 @@ class PermissionManager:
         root = (command.root_parent or command).name
         recovery = owner and owner_recovery(command)
         if permissions and root not in EMERGENCY_ROOTS and not recovery:
-            if await self.db.get(guild.id, "security", "emergency", False):
+            emergency = (
+                preview[0]
+                if preview
+                else await self.db.get(guild.id, "security", "emergency", False)
+            )
+            if emergency:
                 raise commands.CheckFailure("Emergency mode has paused sensitive commands.")
         if not recovery:
             paths = [item.qualified_name for item in ancestry(command)]
-            saved = await self.rules(guild.id, [DEFAULT_KEY, *paths])
+            saved = preview[1] if preview else await self.rules(guild.id, [DEFAULT_KEY, *paths])
             self.check_rules(member, owner, paths, saved)
         await self.check_authority(guild, member, command, owner)
         return True

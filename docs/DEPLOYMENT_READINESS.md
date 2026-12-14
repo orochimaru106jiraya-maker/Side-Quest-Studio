@@ -63,3 +63,17 @@ For release, keep the candidate in the test guild until the checklist passes. Co
 ## Local result
 
 All 62 automated tests passed, including the existing prefix and slash execution matrix. The dependency check, Python compilation, and lint also passed. The new tests cover validated configuration, identity and test-guild membership gates, read-only startup verification, matching and unknown remote roots, the guild-only sync boundary, endpoint and scope failures, database preflight, and SIGTERM cleanup with the lock held until the database and client close. These are offline tests. The Milestone 2 [command matrix](COMMAND_EXECUTION.md) continues to record live paths as blocked.
+
+## Milestone 4 rollout
+
+The candidate loads 17 extensions and 77 slash command roots with SQLite schema version 6. Keep the worker in `verify` pending a deployment decision. Use the dedicated app and scoped test guild above to test the new command shapes. A production release still requires separate authorization for global registration changes.
+
+| Staging workflow | What to verify |
+| --- | --- |
+| Tickets | Publish an existing saved category, open a disposable ticket, add a second member, and confirm that closing blocks ordinary messages and thread posts. Reopen and confirm original member permissions are restored. Use the transcript action with test text and inspect its private delivery. |
+| Voice | Supply a permanent lobby and bot access to the destination category. Join it with two disposable test accounts, adjust room size, make the room private, and transfer ownership between occupants. Allow the tracked room to empty and check cleanup. |
+| Giveaways | Use a low-stakes free-entry test prize. Verify duplicate clicks make one entry, restart the staging worker, wait for expiry, and check the recorded draw. Reroll with extra entrants and confirm previous winners are excluded. |
+| Notification providers | Use staging credentials and one test subscription per provider. Confirm a Twitch stream or new YouTube upload sends one announcement in the selected channel. |
+| Migration | Back up the policy and ticket database, migrate a staging copy, run preflight, and verify existing policies against prefix and slash commands. Retain the schema-5 backup for rollback to Milestone 3. |
+
+See the [Milestone 4 configuration guide](MILESTONE_4.md) for permission requirements, storage and workflow limitations.

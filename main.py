@@ -58,6 +58,8 @@ class Cosmic(commands.Bot):
         self.default_prefix = self.deployment.prefix
         self.zone = self.deployment.timezone
         self.started = monotonic()
+        self.event_tasks = set()
+        self.shutting_down = False
         self.check(self.access)
         self.limits = commands.CooldownMapping.from_cooldown(8, 10, commands.BucketType.member)
         self.before_invoke(self.rate_limit)
@@ -79,7 +81,13 @@ class Cosmic(commands.Bot):
             raise commands.CommandOnCooldown(bucket, retry, commands.BucketType.member)
 
     async def access(self, ctx):
-        return await self.permissions.check(ctx.guild, ctx.author, ctx.channel, ctx.command)
+        return await self.permissions.check(
+            ctx.guild,
+            ctx.author,
+            ctx.channel,
+            ctx.command,
+            preview=getattr(ctx, "_permission_preview", None),
+        )
 
     async def load_project(self):
         await self.db.open()
@@ -147,12 +155,32 @@ class Cosmic(commands.Bot):
     async def on_resumed(self):
         logger.info("event=gateway_resumed application_id=%s", self.application_id)
 
+    def _schedule_event(self, coro, event_name, *args, **kwargs):
+        task = super()._schedule_event(coro, event_name, *args, **kwargs)
+        if self.shutting_down:
+            task.cancel()
+        else:
+            self.event_tasks.add(task)
+            task.add_done_callback(self.event_tasks.discard)
+        return task
+
     async def close(self):
+        if self.shutting_down:
+            return
+        self.shutting_down = True
         try:
-            await super().close()
+            tasks = self.event_tasks - {asyncio.current_task()}
+            if tasks:
+                _, pending = await asyncio.wait(tasks, timeout=2)
+                for task in pending:
+                    task.cancel()
+                await asyncio.gather(*pending, return_exceptions=True)
         finally:
-            if hasattr(self.db, "conn"):
-                await self.db.close()
+            try:
+                await super().close()
+            finally:
+                if hasattr(self.db, "conn"):
+                    await self.db.close()
 
     async def on_command_completion(self, ctx):
         values = [*ctx.args, *ctx.kwargs.values()]

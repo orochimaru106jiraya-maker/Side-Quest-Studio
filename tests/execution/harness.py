@@ -39,6 +39,7 @@ STRING_ARGUMENTS = {
     "permissions": "send_messages",
     "phrase": "Test phrase",
     "prefix": "$",
+    "prize": "A studio sticker",
     "question": "Test question?",
     "reason": "Test reason",
     "sticker": "teststicker",
@@ -51,6 +52,7 @@ STRING_ARGUMENTS = {
 
 OVERRIDES = {
     ("channel permission", "value"): "allow",
+    ("automod allow invite", "value"): "TestInvite",
     ("setnotif youtube", "account"): "UC" + "A" * 22,
     ("ticket rename", "value"): "test-ticket",
 }
@@ -84,14 +86,16 @@ class GuildFixture:
         g.fetch_role.side_effect = g.get_role.side_effect
         g.create_role.return_value = self.selected_role
 
+        g.unavailable = False
         self.channel = self.make_channel(discord.TextChannel, gid - BASE + 10000)
         self.destination = self.make_channel(discord.TextChannel, 8)
         self.category = self.make_channel(discord.CategoryChannel, 10)
-        self.voice = self.make_channel(discord.VoiceChannel, 11)
+        self.voice = self.make_channel(discord.VoiceChannel, gid - BASE + 20000)
         self.voice.bitrate, self.voice.user_limit, self.voice.members = 64000, 0, []
         g.text_channels = [self.channel, self.destination]
-        g.voice_channels, g.stage_channels = [self.voice], []
-        g.channels = [*g.text_channels, self.category, self.voice]
+        self.voice_lobby = self.make_channel(discord.VoiceChannel, 15)
+        g.voice_channels, g.stage_channels = [self.voice, self.voice_lobby], []
+        g.channels = [*g.text_channels, self.category, *g.voice_channels]
         g.get_channel.side_effect = {ch.id: ch for ch in g.channels}.get
         g.get_channel_or_thread.side_effect = g.get_channel.side_effect
         g._resolve_channel.side_effect = g.get_channel.side_effect
@@ -136,6 +140,7 @@ class GuildFixture:
         channel.name = f"test-{offset}"
         channel.mention = f"<#{channel.id}>"
         channel.created_at = discord.utils.utcnow()
+        channel.overwrites = {}
         channel.overwrites_for.side_effect = lambda _: discord.PermissionOverwrite()
         channel.permissions_for.side_effect = lambda member: member.guild_permissions
         if kind == discord.TextChannel:
@@ -145,6 +150,7 @@ class GuildFixture:
                 spec=discord.Message, id=next_id(9), jump_url="https://example.test/panel"
             )
             channel.send.return_value = channel.fetch_message.return_value = msg
+            channel.get_partial_message.return_value = msg
         return channel
 
     async def seed(self, bot, name):
@@ -184,6 +190,37 @@ class GuildFixture:
                 "Support",
                 status,
             )
+        if name in {"voice edit", "voice transfer"}:
+            self.author.voice = self.target.voice = SimpleNamespace(channel=self.voice)
+            await db.execute(
+                "INSERT INTO voice_rooms(channel,guild,owner) VALUES(?,?,?)",
+                self.voice.id,
+                gid,
+                self.author.id,
+            )
+        if name.startswith("giveaway"):
+            self.giveaway_message = self.destination.send.return_value
+            self.giveaway_message.id = gid + 30000
+        if name in {"giveaway end", "giveaway reroll"}:
+            closed = name == "giveaway reroll"
+            await db.execute(
+                "INSERT INTO giveaways(message,guild,channel,host,prize,ends,winner_count,closed,draws)"
+                " VALUES(?,?,?,?,?,?,?,?,?)",
+                self.giveaway_message.id,
+                gid,
+                self.destination.id,
+                self.author.id,
+                "Test prize",
+                10,
+                1,
+                closed,
+                "[[]]" if closed else "[]",
+            )
+            await db.execute(
+                "INSERT INTO giveaway_entries(message,member) VALUES(?,?)",
+                self.giveaway_message.id,
+                self.target.id,
+            )
         if name in {
             "chatban",
             "unchatban",
@@ -210,6 +247,8 @@ class GuildFixture:
         if param.choices:
             return param.choices[0].value
         if kind is discord.AppCommandOptionType.string:
+            if name.startswith("giveaway") and param.name == "message_id":
+                return str(self.giveaway_message.id)
             if param.name == "emoji":
                 if name in {"utility enlarge", "utility steal"}:
                     return f"<:testemoji:{self.emoji.id}>"
@@ -295,7 +334,13 @@ class ExecutionCase(unittest.IsolatedAsyncioTestCase):
             parameters = list(cmd.clean_params.values())
             args = []
             for i, param in enumerate(app.parameters):
-                if param.required or name == "commandrole set" and param.name == "role":
+                if (
+                    param.required
+                    or name == "commandrole set"
+                    and param.name == "role"
+                    or name == "voice edit"
+                    and param.name == "name"
+                ):
                     value = fixture.argument(name, param)
                     if not isinstance(value, (str, int, bool)):
                         value = value.id
@@ -323,7 +368,13 @@ class ExecutionCase(unittest.IsolatedAsyncioTestCase):
                 values is not None
                 and param.name not in values
                 or values is None
-                and not (param.required or name == "commandrole set" and param.name == "role")
+                and not (
+                    param.required
+                    or name == "commandrole set"
+                    and param.name == "role"
+                    or name == "voice edit"
+                    and param.name == "name"
+                )
             ):
                 continue
             value = fixture.argument(name, param) if values is None else values[param.name]
