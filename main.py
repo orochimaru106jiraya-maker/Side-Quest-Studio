@@ -2,20 +2,28 @@ import asyncio
 import fcntl
 import logging
 import os
+import signal
 import sqlite3
-from pathlib import Path
+import sys
 from time import monotonic
-from zoneinfo import ZoneInfo
 
+import aiohttp
 import discord
 from discord.ext import commands
 from dotenv import load_dotenv
 
+from core.deployment import (
+    ROOT,
+    Deployment,
+    DeploymentError,
+    check_application,
+    configure_commands,
+    configured_token,
+)
 from core.interactions import CommandTree
 from core.storage import Store
 from core.ui import reply
 
-ROOT = Path(__file__).resolve().parent
 logger = logging.getLogger("cosmic")
 
 
@@ -28,13 +36,14 @@ async def prefix(bot, message):
 
 
 class Cosmic(commands.Bot):
-    def __init__(self, path=None):
+    def __init__(self, path=None, *, deployment=None):
+        self.deployment = deployment or Deployment.from_env(path)
         intents = discord.Intents.none()
         intents.guilds = intents.members = intents.messages = intents.message_content = True
         intents.moderation = intents.voice_states = intents.reactions = (
             intents.emojis_and_stickers
         ) = True
-        intents.presences = os.getenv("ENABLE_PRESENCES", "false").lower() == "true"
+        intents.presences = self.deployment.presences
         super().__init__(
             command_prefix=prefix,
             intents=intents,
@@ -43,9 +52,9 @@ class Cosmic(commands.Bot):
             proxy=os.getenv("https_proxy") or os.getenv("HTTPS_PROXY"),
             allowed_mentions=discord.AllowedMentions.none(),
         )
-        self.db = Store(path or os.environ.get("DATABASE_PATH") or ROOT / "data/cosmic.db")
-        self.default_prefix = os.getenv("COMMAND_PREFIX", "!")
-        self.zone = ZoneInfo(os.getenv("DEFAULT_TIMEZONE", "Asia/Kolkata"))
+        self.db = Store(self.deployment.database)
+        self.default_prefix = self.deployment.prefix
+        self.zone = self.deployment.timezone
         self.started = monotonic()
         self.check(self.access)
         self.limits = commands.CooldownMapping.from_cooldown(8, 10, commands.BucketType.member)
@@ -159,27 +168,32 @@ class Cosmic(commands.Bot):
                 app.default_permissions = discord.Permissions(**{permission: True})
 
     async def setup_hook(self):
+        await check_application(self, self.deployment)
         await self.load_project()
         logger.info(
-            "Loaded %d extensions and %d command paths.",
+            "event=extensions_loaded count=%d command_paths=%d database_schema=%d",
             len(self.extensions),
             len(list(self.walk_commands())),
+            (await self.db.one("PRAGMA user_version"))[0],
         )
-        try:
-            synced = await self.tree.sync()
-        except discord.Forbidden:
-            logger.error(
-                "Discord refused command synchronization. Check the app’s installation and applications.commands scope."
-            )
-            raise
-        logger.info("Discord synchronized %d global application command roots.", len(synced))
+        await configure_commands(self, self.deployment)
 
     async def on_ready(self):
-        logger.info("Connected as %s to %d guilds.", self.user, len(self.guilds))
+        logger.info(
+            "event=gateway_ready application_id=%s guild_count=%d",
+            self.application_id,
+            len(self.guilds),
+        )
         if not self.guilds:
             logger.warning(
-                "The bot is installed in zero guilds. Check the application ID and Guild Install with bot and applications.commands scopes."
+                "event=no_guilds Check the application ID and Guild Install with bot and applications.commands scopes."
             )
+
+    async def on_disconnect(self):
+        logger.info("event=gateway_disconnected application_id=%s", self.application_id)
+
+    async def on_resumed(self):
+        logger.info("event=gateway_resumed application_id=%s", self.application_id)
 
     async def close(self):
         try:
@@ -251,31 +265,90 @@ class Cosmic(commands.Bot):
             logger.exception("Could not write command audit for %s", ctx.command)
 
 
+async def run_worker(bot, token):
+    # Keep the lock until the client and SQLite connection have both closed.
+    bot.db.path.parent.mkdir(parents=True, exist_ok=True)
+    with bot.db.path.with_suffix(bot.db.path.suffix + ".lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise DeploymentError("Another worker holds the database lock.") from None
+
+        loop = asyncio.get_running_loop()
+        stop = asyncio.Event()
+        loop.add_signal_handler(signal.SIGTERM, stop.set)
+        try:
+            async with bot:
+                worker = asyncio.create_task(bot.start(token))
+                stopping = asyncio.create_task(stop.wait())
+                try:
+                    done, _ = await asyncio.wait(
+                        {worker, stopping}, return_when=asyncio.FIRST_COMPLETED
+                    )
+                    if worker in done:
+                        await worker
+                    else:
+                        logger.info("event=shutdown_requested signal=SIGTERM")
+                finally:
+                    for task in (worker, stopping):
+                        if not task.done():
+                            task.cancel()
+                    await asyncio.gather(worker, stopping, return_exceptions=True)
+            if stop.is_set():
+                logger.info("event=shutdown_complete")
+        finally:
+            loop.remove_signal_handler(signal.SIGTERM)
+
+
 async def main():
     load_dotenv(ROOT / ".env")
-    logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
-    logger.info("Starting %s worker.", os.getenv("HOSTING_PLATFORM", "auto"))
-    token = os.getenv("DISCORD_TOKEN")
-    if not token:
-        raise SystemExit("Set DISCORD_TOKEN in the host environment to connect to Discord.")
-    async with Cosmic() as bot:
-        bot.db.path.parent.mkdir(parents=True, exist_ok=True)
-        with bot.db.path.with_suffix(bot.db.path.suffix + ".lock").open("a") as lock:
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                raise SystemExit("Another worker holds the database lock.") from None
-            try:
-                await bot.start(token)
-            except discord.LoginFailure:
-                raise SystemExit(
-                    "Discord rejected DISCORD_TOKEN. Check the bot token on the host."
-                ) from None
-            except discord.PrivilegedIntentsRequired:
-                raise SystemExit(
-                    "Discord refused a privileged intent. Enable Server Members and Message Content in "
-                    "the Developer Portal, and enable Presence if ENABLE_PRESENCES is true."
-                ) from None
+    try:
+        config = Deployment.from_env()
+        logging.basicConfig(
+            level=config.log_level,
+            format="%(asctime)s level=%(levelname)s logger=%(name)s %(message)s",
+        )
+        token = configured_token()
+        if not token:
+            raise DeploymentError(
+                "Set DISCORD_TOKEN in the host environment to connect to Discord."
+            )
+        bot = Cosmic(deployment=config)
+        logger.info(
+            "event=worker_start platform=%s revision=%s python=%s discord_py=%s sync_mode=%s members=%s message_content=%s presences=%s",
+            config.platform,
+            config.revision,
+            sys.version.split()[0],
+            discord.__version__,
+            config.sync_mode,
+            bot.intents.members,
+            bot.intents.message_content,
+            bot.intents.presences,
+        )
+        if config.platform == "railway" and not os.getenv("RAILWAY_VOLUME_MOUNT_PATH"):
+            logger.warning(
+                "event=database_persistence_unverified Railway did not report a mounted volume."
+            )
+        await run_worker(bot, token)
+    except DeploymentError as exc:
+        raise SystemExit(f"Startup blocked. {exc}") from None
+    except discord.LoginFailure:
+        raise SystemExit(
+            "Discord rejected DISCORD_TOKEN. Check the bot token on the host."
+        ) from None
+    except discord.PrivilegedIntentsRequired:
+        raise SystemExit(
+            "Discord refused a privileged intent. Enable Server Members and Message Content in "
+            "the Developer Portal, and enable Presence if ENABLE_PRESENCES is true."
+        ) from None
+    except discord.HTTPException as exc:
+        raise SystemExit(
+            f"Discord startup request failed (HTTP {exc.status}, Discord {exc.code})."
+        ) from None
+    except (aiohttp.ClientError, OSError, sqlite3.Error) as exc:
+        raise SystemExit(
+            f"Worker startup or shutdown failed ({type(exc).__name__}). Check host connectivity and database storage."
+        ) from None
 
 
 if __name__ == "__main__":

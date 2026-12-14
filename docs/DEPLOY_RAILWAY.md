@@ -9,3 +9,5 @@
 
 A volume is required for durable warnings, settings and transcripts. Runtime files written to the ordinary build filesystem may disappear on redeploy. Railway plan limits and volume features depend on the account.
 
+
+Use the [deployment readiness runbook](DEPLOYMENT_READINESS.md) for preflight and dedicated test-guild setup. Startup inspects the existing command registrations by default. Guild or global synchronization requires an explicit approved mode.

@@ -36,9 +36,14 @@ class Foundation(unittest.IsolatedAsyncioTestCase):
                 app.to_dict(bot.tree)
 
     async def test_startup_sync_payload(self):
-        from unittest.mock import patch
+        from unittest.mock import AsyncMock, patch
 
-        async with Cosmic(self.path) as bot:
+        with patch.dict(
+            "os.environ",
+            {"COMMAND_SYNC_MODE": "global", "EXPECTED_APPLICATION_ID": "42", "TEST_GUILD_ID": ""},
+        ):
+            worker = Cosmic(self.path)
+        async with worker as bot:
             bot._connection.application_id = 42
 
             async def sync(application_id, *, payload):
@@ -57,6 +62,9 @@ class Foundation(unittest.IsolatedAsyncioTestCase):
                     check(root)
                 return [dict(c, id=str(i), application_id="42") for i, c in enumerate(payload, 1)]
 
-            with patch.object(bot.http, "bulk_upsert_global_commands", side_effect=sync) as upload:
+            with (
+                patch.object(bot.tree, "fetch_commands", AsyncMock(return_value=[])),
+                patch.object(bot.http, "bulk_upsert_global_commands", side_effect=sync) as upload,
+            ):
                 await bot.setup_hook()
                 upload.assert_called_once()

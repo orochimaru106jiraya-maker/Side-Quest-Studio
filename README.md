@@ -21,7 +21,7 @@ The tests run with temporary databases and mocked Discord transport. To connect 
 2. On the Bot page, enable **Server Members Intent** for joins, membership, role automation and hierarchy checks. Enable **Message Content Intent** for prefix commands, message filters and transcripts.
 3. For Spotify and status phrase roles, enable **Presence Intent** in the portal and set `ENABLE_PRESENCES=true` on the host. The default is off. Discord may require intent approval for larger apps.
 4. Under Installation, use Guild Install with the `bot` and `applications.commands` scopes. Grant the permissions needed for the features you plan to operate. Put the bot’s role above the roles and members it will manage.
-5. Start one worker. Look for the synchronization count and the connected bot ID/name in its log. Try `/help`, `!calc 3*(4+1)` and `/info ping` in a test server. Global command propagation can take time.
+5. Follow the [deployment readiness runbook](docs/DEPLOYMENT_READINESS.md) to register commands in a dedicated test guild. Normal startup reads existing registrations. Once the bot is ready, try `/help`, `!calc 3*(4+1)` and `/info ping` in that guild.
 
 | Feature | Bot permissions |
 | --- | --- |
