@@ -142,6 +142,23 @@ class Levels(IsolatedAsyncioTestCase):
         await Leveling(self.bot).progress.sample(self.g, 9000, self.now + timedelta(seconds=9000))
         self.assertEqual((await self.row())["voice_seconds"], 30)
 
+    async def test_disconnect_during_voice_write_cannot_restore_a_stale_session(self):
+        await self.sample(0)
+        write = self.db.transaction
+
+        async def disconnect(*statements):
+            await self.cog.on_disconnect()
+            await write(*statements)
+
+        with patch.object(self.db, "transaction", side_effect=disconnect):
+            await self.sample(30)
+        self.assertNotIn(self.g.id, self.p.sessions)
+        await self.cog.on_resumed()
+        await self.sample(3600)
+        self.assertEqual((await self.row())["voice_seconds"], 30)
+        await self.sample(3630)
+        self.assertEqual((await self.row())["voice_seconds"], 60)
+
     async def test_period_boundaries_and_independent_reset(self):
         await self.sample(0)
         await self.sample(30)

@@ -293,12 +293,16 @@ class Progression:
 
     async def sample(self, guild, clock, now):
         gid = guild.id
+        # A disconnect or configuration change detaches this session, including
+        # samples queued for the lock and those already committing an award.
+        previous = self.sessions.setdefault(gid, {})
         async with self.lock(gid):
             cfg = await self.config(gid)
+            if self.sessions.get(gid) is not previous:
+                return
             if guild.unavailable or not cfg["voice_enabled"]:
                 self.sessions.pop(gid, None)
                 return
-            previous = self.sessions.get(gid, {})
             active, awards = {}, []
             for member, cid in participants(guild, cfg):
                 channel, start = previous.get(member.id, (cid, clock))
@@ -310,7 +314,8 @@ class Progression:
                     start = max(clock - 15, start + cfg["interval"])
                 active[member.id] = (cid, start)
             notices = await self.award(gid, cfg, now, "voice", awards) if awards else []
-            self.sessions[gid] = active
+            previous.clear()
+            previous.update(active)
         await self.deliver(cfg, notices)
 
     async def deliver(self, cfg, notices):
