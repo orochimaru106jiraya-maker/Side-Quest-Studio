@@ -45,6 +45,7 @@ class Cosmic(commands.Bot):
         intents.moderation = intents.voice_states = intents.reactions = (
             intents.emojis_and_stickers
         ) = True
+        intents.guild_scheduled_events = True  # Keep JTC cleanup aware of scheduled room use.
         intents.presences = self.deployment.presences
         super().__init__(
             command_prefix=prefix,

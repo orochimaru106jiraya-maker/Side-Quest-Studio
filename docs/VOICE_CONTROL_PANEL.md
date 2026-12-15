@@ -31,6 +31,10 @@ The Join-to-Create event checks the existing `voice` permission rule in the lobb
 
 ## Restart and recovery
 
-SQLite schema 8 adds the lobby ID, a configuration snapshot and control state to the existing `voice_rooms` table. Startup restores the persistent view. Cleanup sweeps tracked channel IDs only and removes stale database records when Discord confirms deletion. Rooms with automatic deletion disabled remain available for their owner. If a destination category is deleted, its lobby stops creating rooms until reconfigured.
+Claim, Transfer and `/voice transfer` ask for confirmation. Reopen stale prompts after the room or its owner changes. Discord administrators keep their native access. A room ban prevents rejoining and leaves current occupants connected.
 
-Discord administrators retain their native ability to bypass channel overwrites. A room ban can prevent rejoining but does not kick a current occupant. The SQLite state and Discord permission updates use separate services, so administrators should check both after an interrupted ownership update. Automated tests use mocked Discord traffic. Use the dedicated test guild to verify Discord-facing behavior before production use. [Deployment runbook](DEPLOYMENT_READINESS.md)
+Run `/voice setup` without arguments and select **Inspect voice recovery** for a private staff report. It lists rooms, recorded owners, pending changes, cleanup failures and missing references. Prefix setup opens the same launcher. Use Manage Server and the existing command policy. Grant the bot Read Message History for panel verification. Optional View Audit Log helps identify a lost creation response.
+
+Schema 9 preserves room and lobby settings and adds a durable operation journal. Startup restores published controls and checks interrupted operations. Automatic cleanup is limited to verified, empty temporary rooms with automatic deletion enabled. Missing categories stop creation until reconfigured.
+
+[Staff recovery procedures and limitations](VOICE_RECOVERY.md) · [Deployment runbook](DEPLOYMENT_READINESS.md#milestone-65-voice-recovery)

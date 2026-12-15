@@ -23,6 +23,7 @@ TABLES = set(SECTION_TABLE.values()) | {
     "ticket_transcripts",
     "command_permission_rules",
     "voice_rooms",
+    "voice_operations",
     "giveaways",
     "giveaway_entries",
 }

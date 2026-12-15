@@ -1,17 +1,19 @@
 """Shared permissions and mutations for temporary voice rooms."""
 
 import json
+from copy import deepcopy
 
 import discord
 from discord.ext import commands
 from discord.http import Route
 
 from core.access import require, target_ok
+from core.voice_recovery import Recovery
 
 
-class Controls:
+class Controls(Recovery):
     async def render_overwrites(self, guild, channel, owner, cfg, state):
-        overwrites = dict(channel.overwrites)
+        overwrites = {subject: deepcopy(ow) for subject, ow in channel.overwrites.items()}
         applied = {}
         previous = state.pop("overwrites", {})
         staff = {rid for rid in cfg.get("staff", []) if guild.get_role(rid)}
@@ -81,43 +83,34 @@ class Controls:
     async def write_controls(
         self, guild, channel, row, owner, state, fields, *, change_owner=False
     ):
-        channel = await guild.fetch_channel(channel.id)
-        perms = channel.permissions_for(guild.me)
-        require(
-            perms.manage_channels and perms.manage_roles,
-            "I need Manage Channels and Manage Permissions here.",
-        )
-        fields["overwrites"] = await self.render_overwrites(
-            guild, channel, owner, json.loads(row["configuration"]), state
-        )
-        await channel.edit(**fields, reason="Midnight voice controls")
-        await self.bot.db.execute(
-            "UPDATE voice_rooms SET owner=?,controls=?,private_base=NULL WHERE guild=? AND channel=?",
-            owner.id if change_owner else row["owner"],
-            json.dumps(state),
-            guild.id,
-            channel.id,
+        await self.apply_change(
+            guild, channel, row, owner, state, fields, change_owner=change_owner
         )
 
     async def change_owner(self, guild, channel, row, member):
+        state = self.room_state(guild, row)
         require(
-            not await self.bot.db.get(guild.id, "vcban", member.id),
+            isinstance(member, discord.Member)
+            and member.guild.id == guild.id
+            and not member.bot
+            and member.id != row["owner"]
+            and member.voice
+            and member.voice.channel == channel
+            and guild.get_member(member.id),
+            "Choose another human occupant.",
+        )
+        require(
+            member.id not in state.get("banned", [])
+            and not await self.bot.db.get(guild.id, "vcban", member.id),
             "This member is restricted from voice.",
         )
-        state = self.room_state(guild, row)
-        if any(state.get(k) for k in ("locked", "hidden", "waiting", "chat_closed", "overwrites")):
-            await self.write_controls(guild, channel, row, member, state, {}, change_owner=True)
-        else:
-            await self.bot.db.execute(
-                "UPDATE voice_rooms SET owner=? WHERE guild=? AND channel=?",
-                member.id,
-                guild.id,
-                channel.id,
-            )
+        await self.write_controls(guild, channel, row, member, state, {}, change_owner=True)
 
     async def panel_room(self, interaction, action, lobby):
         guild, actor = interaction.guild, interaction.user
         require(guild is not None, "Use these controls in a server.")
+        actor = guild.get_member(actor.id)
+        require(actor and not actor.bot, "You must be a current server member.")
         await self.bot.permissions.check(
             guild, actor, interaction.channel, self.panel, source="slash"
         )
@@ -135,13 +128,19 @@ class Controls:
         )
         channel = actor.voice and actor.voice.channel
         require(
-            isinstance(channel, discord.VoiceChannel), "Join a tracked temporary voice room first."
+            isinstance(channel, discord.VoiceChannel),
+            "Join a tracked temporary voice room first.",
         )
         row = await self.room(guild, channel)
         require(
             row is not None and (lobby is None or row["lobby"] == lobby),
             "This panel does not manage your current channel.",
         )
+        require(
+            guild.get_channel(channel.id) is not None,
+            "The room is no longer available.",
+        )
+        await self.available(guild, channel.id)
         cfg = json.loads(row["configuration"])
         perms = channel.permissions_for(actor)
         staff = perms.manage_channels and (
@@ -153,7 +152,10 @@ class Controls:
                 row["owner"] == actor.id or staff,
                 "Only the room owner or authorized staff can do that.",
             )
-        require(perms.view_channel and perms.connect, "You need native access to this voice room.")
+        require(
+            perms.view_channel and perms.connect,
+            "You need native access to this voice room.",
+        )
         return guild, actor, channel, row, cfg, staff
 
     async def execute_control(
@@ -165,6 +167,34 @@ class Controls:
             guild, actor, channel, row, cfg, staff = await self.panel_room(
                 interaction, action, lobby
             )
+            event_id = getattr(interaction, "id", None)
+            if event_id is not None:
+                require(
+                    event_id not in self.handled,
+                    "This action has already been processed.",
+                )
+                self.handled[event_id] = None
+                if len(self.handled) > 2048:
+                    self.handled.pop(next(iter(self.handled)))
+            if isinstance(expected_room, tuple):
+                expected_room, revision, message_id = expected_room
+                require(
+                    revision == row["revision"],
+                    "Room settings changed. Open the control again.",
+                )
+                if lobby is not None:
+                    record = await self.bot.db.get(guild.id, "voice_panel_messages", lobby)
+                    require(
+                        record and record["message"] == message_id,
+                        "This panel is no longer active.",
+                    )
+            if action in {"Admit", "Ban", "Permit", "Invite", "Transfer"}:
+                require(
+                    isinstance(value, discord.Member) and value.guild.id == guild.id,
+                    "Choose a member of this server.",
+                )
+                value = guild.get_member(value.id)
+                require(value is not None, "This member is no longer available.")
             require(
                 expected_room is None or channel.id == expected_room,
                 "Your voice room changed. Open the control again.",
@@ -173,14 +203,21 @@ class Controls:
             owner = guild.get_member(row["owner"])
             if action == "Claim":
                 require(actor.id != row["owner"], "You already own this room.")
-                require(staff or cfg.get("claim", True), "Claiming is disabled for this lobby.")
                 require(
-                    owner is None or not owner.voice or owner.voice.channel != channel,
+                    staff or cfg.get("claim", True),
+                    "Claiming is disabled for this lobby.",
+                )
+                require(
+                    row["owner"] not in channel.voice_states
+                    and (owner is None or not owner.voice or owner.voice.channel != channel),
                     "The current owner is still in the room.",
                 )
                 await self.change_owner(guild, channel, row, actor)
             elif action == "Transfer":
-                require(cfg.get("transfer", True) or staff, "Transfer is disabled for this lobby.")
+                require(
+                    cfg.get("transfer", True) or staff,
+                    "Transfer is disabled for this lobby.",
+                )
                 require(
                     isinstance(value, discord.Member)
                     and value.guild.id == guild.id
@@ -231,7 +268,10 @@ class Controls:
                     key, enabled = bits[action]
                     if action == "Waiting on":
                         require(
-                            isinstance(guild.get_channel(cfg.get("waiting")), discord.VoiceChannel),
+                            isinstance(
+                                guild.get_channel(cfg.get("waiting")),
+                                discord.VoiceChannel,
+                            ),
                             "Staff must configure a separate waiting channel in /voice setup.",
                         )
                     state[key] = enabled
@@ -260,7 +300,14 @@ class Controls:
                         access.connect and access.view_channel,
                         "This member still lacks native room access.",
                     )
-                    await value.move_to(fresh, reason="Admitted from the configured waiting room")
+                    try:
+                        await value.move_to(
+                            fresh, reason="Admitted from the configured waiting room"
+                        )
+                    except (discord.DiscordException, OSError) as exc:
+                        raise commands.CheckFailure(
+                            "Room access granted, but movement could not be verified."
+                        ) from exc
             await self.bot.db.audit(guild.id, actor.id, "voice control", channel.id, action)
         return f"{action} completed."
 
@@ -328,7 +375,10 @@ class Controls:
             )
             require(value in ids, "Choose auto or a supported region: " + ", ".join(ids))
             return {"rtc_region": value}
-        require(value.isascii() and value.isdecimal() and len(value) <= 6, "Enter a whole number.")
+        require(
+            value.isascii() and value.isdecimal() and len(value) <= 6,
+            "Enter a whole number.",
+        )
         number = int(value)
         if action == "Limit":
             require(0 <= number <= 99, "Use 0–99 members. Zero means unlimited.")

@@ -16,7 +16,7 @@ from main import Cosmic
 from tests.execution.harness import GuildFixture
 
 
-class Midnight(unittest.IsolatedAsyncioTestCase):
+class VoiceFixture(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -72,6 +72,8 @@ class Midnight(unittest.IsolatedAsyncioTestCase):
     async def apply(self, action, value=None):
         return await self.cog.execute_control(self.interaction, action, value)
 
+
+class Midnight(VoiceFixture):
     async def test_privacy_and_member_controls_preserve_original_overwrites(self):
         f = self.f
         f.voice.overwrites[f.selected_role] = discord.PermissionOverwrite(
@@ -195,6 +197,7 @@ class Midnight(unittest.IsolatedAsyncioTestCase):
         )
         async with Cosmic(self.path) as bot:
             await bot.load_project()
+            self.assertTrue(bot.intents.guild_scheduled_events)
             panel = next(
                 view
                 for view in bot.persistent_views

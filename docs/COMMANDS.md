@@ -369,7 +369,7 @@ Discord’s standard bot API does not expose members’ invoices or private bill
 | `!voice edit [name] [limit] [private]` | `/voice edit` | Guild member | Member | Rename your room, set a user limit (0 for unlimited), or change its privacy. |
 | `!voice panel` | `/voice panel` | Guild member | Member | Open the Midnight Interface for your temporary room. |
 | `!voice publish <lobby>` | `/voice publish` | Native permission | manage_guild | Post a persistent Midnight Interface in the lobby's configured text channel. |
-| `!voice setup <lobby> <category> [enabled=True] [name={user}'s room] [limit=0] [panel_channel] [auto_delete=True] ["normal"\|"locked"\|"hidden"=normal] [staff_role] [second_staff_role] [waiting_channel] [allow_claim=True] [allow_transfer=True]` | `/voice setup` | Native permission | manage_guild | Set the Discord voice lobby and destination category, or turn creation off. |
+| `!voice setup [lobby] [category] [enabled=True] [name={user}'s room] [limit=0] [panel_channel] [auto_delete=True] ["normal"\|"locked"\|"hidden"=normal] [staff_role] [second_staff_role] [waiting_channel] [allow_claim=True] [allow_transfer=True]` | `/voice setup` | Native permission | manage_guild | Configure a lobby and category, or omit both to open private voice recovery. |
 | `!voice transfer <member>` | `/voice transfer` | Guild member | Member | Give control of your temporary room to another member already in it. |
 
 ## Welcome & Goodbye

@@ -92,3 +92,18 @@ SQLite preflight expects schema version 7. Verify the candidate against a stagin
 ## Milestone 6 voice staging
 
 Run preflight against schema 8 after migrating a staging copy. Retain the schema-7 snapshot for rollback. In the dedicated test guild, configure two disposable lobbies, publish one Midnight panel for each, and join both lobbies. Check room defaults, duplicated voice events, ownership transfer, independent lock and hide settings, waiting admission, panel recovery after restart, and cleanup limited to empty tracked rooms. Exercise the click, selector and modal responses with test users who have different roles. [Voice setup and permissions](VOICE_CONTROL_PANEL.md)
+
+## Milestone 6.5 voice recovery
+
+Use the dedicated staging application above. Back up a schema 8 copy, migrate it to schema 9, check database health and review the old room inventory before connecting a worker. Rehearse on disposable test rooms only. The worker subscribes to the standard Guild Scheduled Events gateway intent so cleanup can protect rooms used by an event. It pauses cleanup on gateway disconnect. The setup arguments are now optional for staff inspection. Keep production registration in read-only `verify` mode. No global synchronization is part of verification.
+
+| Dedicated test guild check | Expected result |
+| --- | --- |
+| Run prefix and slash voice setup without options as a manager and as an ordinary member. | Only authorized staff can open the private report. Check that revoking access before confirmation stops recovery. |
+| Configure two lobbies. Join, disconnect and rejoin. Restart the single staging worker. | Each eligible user gets one room per trigger. Owners and panel references survive. No replacement messages appear. |
+| Exercise all 16 buttons with disposable accounts. Cancel and confirm transfers, let the owner leave and try Claim. | Confirmations precede ownership changes. Old dialogs and unauthorized users are rejected. Discord access agrees with the displayed owner. |
+| Change an access bit on a test room and inspect the report. Restore the approved bit and refresh. | The discrepancy appears without an automatic overwrite. Other role settings remain intact. |
+| Withhold Manage Channels in a disposable room, empty it and inspect cleanup. Restore permission and retry. | The failed room remains recorded. Only the verified empty room is removed. A nearby ordinary voice channel remains unchanged. |
+| Remove a disposable panel message, restart, inspect and run voice publish twice. | The report flags the missing message. A deliberate publication restores it once. |
+
+Record worker SHA, guild ID, test outcome and sanitized logs. The [staff guide](VOICE_RECOVERY.md) describes ambiguous requests and recovery limits. Offline fault injection does not establish live Discord behavior.

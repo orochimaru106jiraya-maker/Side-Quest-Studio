@@ -129,6 +129,21 @@ MIGRATIONS.append("""
 """)
 
 
+MIGRATIONS.append("""
+    ALTER TABLE voice_rooms ADD COLUMN revision INTEGER NOT NULL DEFAULT 0;
+    CREATE TABLE voice_operations (
+        guild INTEGER NOT NULL, slot TEXT NOT NULL, token TEXT NOT NULL UNIQUE,
+        kind TEXT NOT NULL, channel INTEGER, data TEXT NOT NULL CHECK(json_valid(data)),
+        attempts INTEGER NOT NULL DEFAULT 0, retry_at INTEGER NOT NULL DEFAULT 0,
+        error TEXT, created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+        PRIMARY KEY(guild,slot)
+    );
+    INSERT INTO settings(guild,section,key,value)
+        SELECT guild,'voice_receipts',CAST(channel AS TEXT),json_object('lobby',lobby,'owner',owner)
+        FROM voice_rooms;
+""")
+
+
 class Store:
     def __init__(self, path):
         self.path = Path(path)
@@ -163,6 +178,15 @@ class Store:
     async def execute(self, sql, *params):
         async with self.conn.execute(sql, params) as cur:
             return cur.rowcount
+
+    async def transaction(self, *statements):
+        """Run related writes on an isolated connection so other tasks cannot join the transaction."""
+        async with aiosqlite.connect(self.path, isolation_level=None) as connection:
+            await connection.execute("PRAGMA foreign_keys=ON")
+            await connection.execute("BEGIN IMMEDIATE")
+            for sql, *params in statements:
+                await connection.execute(sql, params)
+            await connection.commit()
 
     async def rows(self, sql, *params):
         async with self.conn.execute(sql, params) as cur:
@@ -213,7 +237,10 @@ class Store:
     async def drop(self, guild, section, key):
         table = SECTION_TABLE.get(section, "settings")
         return await self.execute(
-            f"DELETE FROM {table} WHERE guild=? AND section=? AND key=?", guild, section, str(key)
+            f"DELETE FROM {table} WHERE guild=? AND section=? AND key=?",
+            guild,
+            section,
+            str(key),
         )
 
     async def entries(self, guild, section):
