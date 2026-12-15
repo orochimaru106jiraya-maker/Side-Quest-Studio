@@ -278,6 +278,8 @@ vcbanlist
 vcunban
 voice
 voice edit
+voice panel
+voice publish
 voice setup
 voice transfer
 warn

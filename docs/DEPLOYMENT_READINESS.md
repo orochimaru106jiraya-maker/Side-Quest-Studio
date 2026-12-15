@@ -88,3 +88,7 @@ SQLite preflight expects schema version 7. Verify the candidate against a stagin
 4. Confirm that an owner can reopen the editor and clear the test overrides. Restart the staging worker and verify that any deliberately retained test rule persists.
 
 [Role and channel configuration guide](COMMAND_PERMISSIONS.md)
+
+## Milestone 6 voice staging
+
+Run preflight against schema 8 after migrating a staging copy. Retain the schema-7 snapshot for rollback. In the dedicated test guild, configure two disposable lobbies, publish one Midnight panel for each, and join both lobbies. Check room defaults, duplicated voice events, ownership transfer, independent lock and hide settings, waiting admission, panel recovery after restart, and cleanup limited to empty tracked rooms. Exercise the click, selector and modal responses with test users who have different roles. [Voice setup and permissions](VOICE_CONTROL_PANEL.md)

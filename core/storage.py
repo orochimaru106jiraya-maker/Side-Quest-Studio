@@ -121,6 +121,14 @@ MIGRATIONS.append("""
 """)
 
 
+MIGRATIONS.append("""
+    ALTER TABLE voice_rooms ADD COLUMN lobby INTEGER;
+    ALTER TABLE voice_rooms ADD COLUMN configuration TEXT NOT NULL DEFAULT '{}';
+    ALTER TABLE voice_rooms ADD COLUMN controls TEXT NOT NULL DEFAULT '{}';
+    CREATE INDEX voice_rooms_owner ON voice_rooms(guild,lobby,owner);
+""")
+
+
 class Store:
     def __init__(self, path):
         self.path = Path(path)

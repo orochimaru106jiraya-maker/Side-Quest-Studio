@@ -82,3 +82,7 @@ A configured role satisfies the bot’s applicable role rule. This checkout has 
 Schema 7 adds channel lists and interface flags to the existing command permission table. It preserves existing rows and migrates them with unrestricted channel and interface defaults. Category keys use the category shown in the command reference. Roles and channels use Discord IDs. Reusable role sets use guild-scoped settings. A missing role stops matching, and a deleted channel in an allow list stays in place until removed so access stays restricted. Configuration changes are recorded in the guild audit history.
 
 Use the automatic schema-6 snapshot if rolling back to Milestone 4. Restore it to a separate path and retain the schema-7 database. [Milestone 5 report](MILESTONE_5.md) · [Deployment runbook](DEPLOYMENT_READINESS.md)
+
+## Milestone 6 voice controls
+
+The join-to-create listener applies the `voice` policy in the trigger channel. The Midnight Interface applies both the `voice panel` rule and the action's `voice edit` or `voice transfer` rule to the Discord interaction. Ownership, staff authorization, native bot permissions, emergency state and applicable role hierarchy are checked separately. [Midnight setup and controls](VOICE_CONTROL_PANEL.md)

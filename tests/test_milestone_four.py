@@ -40,7 +40,7 @@ class MilestoneFour(unittest.IsolatedAsyncioTestCase):
         )
         guild.create_voice_channel.return_value = room
         user.voice = NS(channel=lobby)
-        cog = Voice(NS(db=self.db, get_guild=lambda _: guild))
+        cog = Voice(NS(db=self.db, get_guild=lambda _: guild, permissions=NS(check=AsyncMock())))
         await cog.on_voice_state_update(user, NS(channel=None), user.voice)
         user.move_to.assert_awaited_once()
         self.assertEqual((await cog.room(guild, room))["owner"], user.id)

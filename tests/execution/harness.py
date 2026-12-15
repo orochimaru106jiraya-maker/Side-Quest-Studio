@@ -190,6 +190,8 @@ class GuildFixture:
                 "Support",
                 status,
             )
+        if name == "voice publish":
+            await db.put(gid, "voice_lobbies", self.voice.id, {"panel": self.destination.id})
         if name in {"voice edit", "voice transfer"}:
             self.author.voice = self.target.voice = SimpleNamespace(channel=self.voice)
             await db.execute(
