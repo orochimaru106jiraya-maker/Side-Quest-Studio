@@ -1,6 +1,8 @@
 activityrole
 activityrole remove
 activityrole set
+admin
+admin setup
 antibot
 antibot list
 antibot remove
@@ -148,6 +150,16 @@ info uptime
 info userinfo
 info vcinfo
 kick
+leaderboard
+level
+level announce
+level chat
+level exclude
+level reset
+level reward
+level settings
+level setup
+level voice
 list
 list activedeveloper
 list admins
@@ -278,6 +290,8 @@ vcbanlist
 vcunban
 voice
 voice edit
+voice panel
+voice publish
 voice setup
 voice transfer
 warn

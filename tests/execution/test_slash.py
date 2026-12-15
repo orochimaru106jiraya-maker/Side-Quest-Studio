@@ -11,6 +11,8 @@ class SlashExecution(ExecutionCase):
                 fixture = await self.fixture(name)
                 interaction = await self.slash_command(fixture, name)
                 self.assert_completed(name)
+                if name == "voice transfer":
+                    self.confirm.assert_awaited_once()
                 interaction.response.defer.assert_awaited_once_with(ephemeral=True)
                 interaction.response.send_message.assert_not_awaited()
                 interaction.followup.send.assert_awaited()

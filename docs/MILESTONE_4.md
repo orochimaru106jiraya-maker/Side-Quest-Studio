@@ -67,3 +67,5 @@ The baseline, expanded command matrices, and focused tests use a temporary SQLit
 | Core and worker | `main.py`, `core/health.py`, `core/interactions.py`, `core/permissions.py`, `core/storage.py`, `core/ui.py` |
 | Tests | Execution fixture and inventory, command permissions, dashboard, deployment, greetings, security, notifications, lifecycle recovery, tickets, and Milestone 4 workflows. |
 | Reference and rollout | `docs/COMMANDS.md`, `docs/COMMAND_PERMISSIONS.md`, `docs/COMMAND_QUALITY_AUDIT.md`, `docs/DEPLOYMENT_READINESS.md`, `docs/MILESTONE_4.md` |
+
+The current voice controls and lobby configuration are documented in the [Milestone 6 Midnight Interface guide](VOICE_CONTROL_PANEL.md).

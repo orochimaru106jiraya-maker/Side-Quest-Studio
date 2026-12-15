@@ -106,10 +106,27 @@ Discord’s standard bot API does not expose members’ invoices or private bill
 | `!react remove <channel> <keyword>` | `/react remove` | Native permission | manage_guild | Remove a keyword reaction rule. |
 | `!react reset` | `/react reset` | Native permission | manage_guild | Clear automatic reactions for the guild. |
 
+## Community Progression
+
+| Prefix usage | Slash path | Classification | Access | Function |
+| --- | --- | --- | --- | --- |
+| `!leaderboard ["chat"\|"voice"\|"combined"=chat] ["weekly"\|"monthly"\|"all-time"]` | `/leaderboard` | Guild member | Member | Rank chat, voice or combined XP for this week, this month or all time. |
+| `!level [member]` | `/level profile` | Guild member | Member | Show a member's chat, voice and community XP and levels. Prefix aliases: rank. |
+| `!level announce [channel] [message]` | `/level announce` | Native permission | manage_guild | Set level-up destination and text. Omit the channel to stop announcements. |
+| `!level chat <enabled> [minimum] [maximum] [cooldown] [min_length] [repeat_delay] [multiplier_percent]` | `/level chat` | Native permission | manage_guild | Enable chat XP and configure its range, cooldown seconds, spam limits and multiplier. |
+| `!level exclude <"exclude"\|"include"\|"clear"> [channel] [role]` | `/level exclude` | Native permission | manage_guild | Exclude or include a channel, category or role. Clear removes all exclusions. |
+| `!level reset <"weekly"\|"monthly">` | `/level reset` | Native permission | administrator | Reset the current weekly or monthly board while keeping lifetime XP and levels. |
+| `!level reward <"chat"\|"voice"\|"combined"> <threshold> [role]` | `/level reward` | Native permission | administrator | Assign a safe reward role to a level. Omit the role to clear that threshold. |
+| `!level settings` | `/level settings` | Native permission | manage_guild | Inspect leveling, anti-spam, exclusions, announcements and role rewards. |
+| `!level setup [timezone] [base_xp] ["linear"\|"quadratic"] [combined] ["weekly"\|"monthly"\|"all-time"] [page_size]` | `/level setup` | Native permission | manage_guild | Set the IANA timezone, level formula, community level and leaderboard defaults. |
+| `!level voice <enabled> [interval] [xp] [minimum_people] [multiplier_percent]` | `/level voice` | Native permission | manage_guild | Enable voice XP and configure interval seconds, points, group size and multiplier. |
+
 ## Configuration
 
 | Prefix usage | Slash path | Classification | Access | Function |
 | --- | --- | --- | --- | --- |
+| `!admin` | `/admin overview` | Owner recovery | administrator | Find staff permission, moderation, ticket and voice administration settings. |
+| `!admin setup` | `/admin setup` | Owner recovery | administrator | Manage moderation and administration roles, reusable sets and effective command access. |
 | `!commandrole [command] [role] [restricted=True]` | `/commandrole menu` | Owner recovery | administrator | Open the command permission editor or use the legacy single-role syntax. |
 | `!commandrole add <command> <role> [second] [third]` | `/commandrole add` | Owner recovery | administrator | Add one or more allowed roles and require a listed role. |
 | `!commandrole defaults ["native"\|"roles"\|"administrator"\|"owner"] [role] [second] [third] [admin_bypass] [reset=False]` | `/commandrole defaults` | Owner recovery | administrator, server owner | View, set, or reset the guild’s default policy and administrator bypass. |
@@ -367,7 +384,9 @@ Discord’s standard bot API does not expose members’ invoices or private bill
 | --- | --- | --- | --- | --- |
 | `!voice` | `/voice status` | Guild member | Member | Find the join-to-create lobby and your temporary room. |
 | `!voice edit [name] [limit] [private]` | `/voice edit` | Guild member | Member | Rename your room, set a user limit (0 for unlimited), or change its privacy. |
-| `!voice setup <lobby> <category> [enabled=True]` | `/voice setup` | Native permission | manage_guild | Set the Discord voice lobby and destination category, or turn creation off. |
+| `!voice panel` | `/voice panel` | Guild member | Member | Open the Midnight Interface for your temporary room. |
+| `!voice publish <lobby>` | `/voice publish` | Native permission | manage_guild | Post a persistent Midnight Interface in the lobby's configured text channel. |
+| `!voice setup [lobby] [category] [enabled=True] [name={user}'s room] [limit=0] [panel_channel] [auto_delete=True] ["normal"\|"locked"\|"hidden"=normal] [staff_role] [second_staff_role] [waiting_channel] [allow_claim=True] [allow_transfer=True]` | `/voice setup` | Native permission | manage_guild | Configure a lobby and category, or omit both to open private voice recovery. |
 | `!voice transfer <member>` | `/voice transfer` | Guild member | Member | Give control of your temporary room to another member already in it. |
 
 ## Welcome & Goodbye

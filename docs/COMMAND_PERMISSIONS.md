@@ -1,4 +1,6 @@
-# Milestone 3 command permissions
+# Command permissions
+
+For the staff dashboard, see [Administration setup](ADMINISTRATION_SETUP.md). Earlier milestone counts below are historical. The [current command inventory](COMMANDS.md) includes the access gate for each command.
 
 ## Configure command access
 
@@ -82,3 +84,15 @@ A configured role satisfies the bot’s applicable role rule. This checkout has 
 Schema 7 adds channel lists and interface flags to the existing command permission table. It preserves existing rows and migrates them with unrestricted channel and interface defaults. Category keys use the category shown in the command reference. Roles and channels use Discord IDs. Reusable role sets use guild-scoped settings. A missing role stops matching, and a deleted channel in an allow list stays in place until removed so access stays restricted. Configuration changes are recorded in the guild audit history.
 
 Use the automatic schema-6 snapshot if rolling back to Milestone 4. Restore it to a separate path and retain the schema-7 database. [Milestone 5 report](MILESTONE_5.md) · [Deployment runbook](DEPLOYMENT_READINESS.md)
+
+## Milestone 6 voice controls
+
+The join-to-create listener applies the `voice` policy in the trigger channel. The Midnight Interface applies both the `voice panel` rule and the action's `voice edit` or `voice transfer` rule to the Discord interaction. Ownership, staff authorization, native bot permissions, emergency state and applicable role hierarchy are checked separately. [Midnight setup and controls](VOICE_CONTROL_PANEL.md)
+
+## Milestone 7 administration
+
+`/admin setup` and `.admin setup` open the staff view of the existing editor. `/admin overview` lists related configuration commands. Administrator and the original command rules are required. The owner can reopen setup for recovery. The editor rechecks the launcher, `commandrole`, `role setup` and the specific action before saving. Restrictions on the original prefix or slash entry still apply to the private editor. The dashboard also rechecks its launch policy on subsequent interactions.
+
+The **Check member** action uses the same permission manager with the selected member, command, guild and channel. It shows separate prefix and slash decisions and an additional staff or opener result for applicable ticket actions. A successful preview cannot guarantee the bot can act on a future target.
+
+All 309 canonical paths use the existing policy system. Schema 10 leaves command policy rows and reusable role sets intact. `level` and `leaderboard` are member commands. Settings require Manage Server, while `level reset` and `level reward` require Administrator. Access to the profile and leaderboard controls their use. Earning XP follows the separate, opt-in [participation settings](LEVELING_SYSTEM.md). Only dedicated ordinary roles should be used as rewards.

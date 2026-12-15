@@ -1,5 +1,6 @@
 import asyncio
 import hashlib
+import logging
 from datetime import timedelta
 from time import monotonic
 
@@ -27,24 +28,38 @@ class Utility(commands.Cog):
     @tasks.loop(seconds=10)
     async def timers(self):
         for g in self.bot.guilds:
-            for key, job in (await self.bot.db.entries(g.id, "timers")).items():
-                if job["due"] <= discord.utils.utcnow().timestamp():
-                    ch = g.get_channel_or_thread(job["channel"])
-                    if ch:
-                        try:
-                            await ch.send(
-                                f"<@{job['user']}> · Reminder: {job['text']}",
-                                allowed_mentions=discord.AllowedMentions(
-                                    users=[discord.Object(id=job["user"])],
-                                    everyone=False,
-                                    roles=False,
-                                ),
-                            )
-                        except discord.NotFound:
-                            pass
-                        except discord.HTTPException:
-                            continue
-                    await self.bot.db.drop(g.id, "timers", key)
+            if g.unavailable:
+                continue
+            for key, job in (await self.bot.db.jobs(g.id, "timers")).items():
+                try:
+                    if job["due"] > discord.utils.utcnow().timestamp():
+                        continue
+                    ch = g.get_channel_or_thread(job["channel"]) or await g.fetch_channel(
+                        job["channel"]
+                    )
+                    await ch.send(
+                        f"<@{job['user']}> · Reminder: {job['text']}",
+                        allowed_mentions=discord.AllowedMentions(
+                            users=[discord.Object(id=job["user"])],
+                            everyone=False,
+                            roles=False,
+                        ),
+                    )
+                except discord.NotFound:
+                    pass
+                except (
+                    discord.DiscordException,
+                    OSError,
+                    KeyError,
+                    TypeError,
+                    ValueError,
+                    AttributeError,
+                ) as exc:
+                    logging.getLogger(__name__).warning(
+                        "event=timer_deferred guild=%s error=%s", g.id, type(exc).__name__
+                    )
+                    continue
+                await self.bot.db.drop(g.id, "timers", key)
 
     @timers.before_loop
     async def before_timers(self):

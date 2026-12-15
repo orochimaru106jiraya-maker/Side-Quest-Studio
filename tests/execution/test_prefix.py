@@ -10,6 +10,8 @@ class PrefixExecution(ExecutionCase):
                 fixture = await self.fixture(name)
                 await self.prefix_command(fixture, name)
                 self.assert_completed(name)
+                if name == "voice transfer":
+                    self.confirm.assert_awaited_once()
                 if name in {"nuke", "ticket delete"}:
                     fixture.channel.delete.assert_awaited_once()
                     self.confirm.assert_awaited_once()

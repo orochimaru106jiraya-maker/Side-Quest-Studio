@@ -193,20 +193,28 @@ class Notifications(commands.Cog):
     async def poll(self):
         recent_by_account = {}
         for g in self.bot.guilds:
-            for key, cfg in (await self.bot.db.entries(g.id, "notifications")).items():
-                provider, account = key.split("/")
-                if not configured(provider) or not (ch := g.get_channel(cfg["channel"])):
-                    continue
+            if g.unavailable:
+                continue
+            for key, cfg in (await self.bot.db.jobs(g.id, "notifications")).items():
+                provider = "unknown"
                 try:
+                    name, account = key.split("/")
+                    if name not in ("youtube", "twitch") or not account:
+                        raise ValueError("Unknown subscription")
+                    provider = name
+                    if not configured(provider) or not (ch := g.get_channel(cfg["channel"])):
+                        continue
                     if key not in recent_by_account:
                         recent_by_account[key] = await self.recent(provider, account)
                     await self.deliver(g.id, key, cfg, ch, provider, recent_by_account[key])
                 except (
                     aiohttp.ClientError,
-                    TimeoutError,
+                    OSError,
                     ValueError,
+                    TypeError,
                     KeyError,
-                    discord.HTTPException,
+                    AttributeError,
+                    discord.DiscordException,
                 ) as exc:
                     log.warning(
                         "Notification polling failed for %s in %s (%s)",

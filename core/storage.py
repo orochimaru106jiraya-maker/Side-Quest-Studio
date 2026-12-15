@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -121,6 +122,49 @@ MIGRATIONS.append("""
 """)
 
 
+MIGRATIONS.append("""
+    ALTER TABLE voice_rooms ADD COLUMN lobby INTEGER;
+    ALTER TABLE voice_rooms ADD COLUMN configuration TEXT NOT NULL DEFAULT '{}';
+    ALTER TABLE voice_rooms ADD COLUMN controls TEXT NOT NULL DEFAULT '{}';
+    CREATE INDEX voice_rooms_owner ON voice_rooms(guild,lobby,owner);
+""")
+
+
+MIGRATIONS.append("""
+    ALTER TABLE voice_rooms ADD COLUMN revision INTEGER NOT NULL DEFAULT 0;
+    CREATE TABLE voice_operations (
+        guild INTEGER NOT NULL, slot TEXT NOT NULL, token TEXT NOT NULL UNIQUE,
+        kind TEXT NOT NULL, channel INTEGER, data TEXT NOT NULL CHECK(json_valid(data)),
+        attempts INTEGER NOT NULL DEFAULT 0, retry_at INTEGER NOT NULL DEFAULT 0,
+        error TEXT, created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+        PRIMARY KEY(guild,slot)
+    );
+    INSERT INTO settings(guild,section,key,value)
+        SELECT guild,'voice_receipts',CAST(channel AS TEXT),json_object('lobby',lobby,'owner',owner)
+        FROM voice_rooms;
+""")
+
+
+MIGRATIONS.append("""
+    CREATE TABLE member_progress (
+        guild INTEGER NOT NULL, member INTEGER NOT NULL,
+        chat INTEGER NOT NULL DEFAULT 0, voice INTEGER NOT NULL DEFAULT 0,
+        chat_level INTEGER NOT NULL DEFAULT 0, voice_level INTEGER NOT NULL DEFAULT 0,
+        combined_level INTEGER NOT NULL DEFAULT 0, voice_seconds INTEGER NOT NULL DEFAULT 0,
+        last_message INTEGER NOT NULL DEFAULT 0, last_chat INTEGER NOT NULL DEFAULT 0,
+        digest TEXT, PRIMARY KEY(guild,member)
+    );
+    CREATE TABLE xp_periods (
+        guild INTEGER NOT NULL, member INTEGER NOT NULL,
+        period TEXT NOT NULL CHECK(period IN ('weekly','monthly')), starts TEXT NOT NULL,
+        chat INTEGER NOT NULL, voice INTEGER NOT NULL,
+        PRIMARY KEY(guild,member,period,starts),
+        FOREIGN KEY(guild,member) REFERENCES member_progress(guild,member) ON DELETE CASCADE
+    );
+    CREATE INDEX xp_period_lookup ON xp_periods(guild,period,starts);
+""")
+
+
 class Store:
     def __init__(self, path):
         self.path = Path(path)
@@ -155,6 +199,15 @@ class Store:
     async def execute(self, sql, *params):
         async with self.conn.execute(sql, params) as cur:
             return cur.rowcount
+
+    async def transaction(self, *statements):
+        """Run related writes on an isolated connection so other tasks cannot join the transaction."""
+        async with aiosqlite.connect(self.path, isolation_level=None) as connection:
+            await connection.execute("PRAGMA foreign_keys=ON")
+            await connection.execute("BEGIN IMMEDIATE")
+            for sql, *params in statements:
+                await connection.execute(sql, params)
+            await connection.commit()
 
     async def rows(self, sql, *params):
         async with self.conn.execute(sql, params) as cur:
@@ -205,7 +258,10 @@ class Store:
     async def drop(self, guild, section, key):
         table = SECTION_TABLE.get(section, "settings")
         return await self.execute(
-            f"DELETE FROM {table} WHERE guild=? AND section=? AND key=?", guild, section, str(key)
+            f"DELETE FROM {table} WHERE guild=? AND section=? AND key=?",
+            guild,
+            section,
+            str(key),
         )
 
     async def entries(self, guild, section):
@@ -218,6 +274,21 @@ class Store:
                 section,
             )
         }
+
+    async def jobs(self, guild, section):
+        """Isolate broken scheduled records. Authorization settings still fail closed."""
+        table = SECTION_TABLE.get(section, "settings")
+        jobs = {}
+        for row in await self.rows(
+            f"SELECT key,value FROM {table} WHERE guild=? AND section=?", guild, section
+        ):
+            try:
+                jobs[row["key"]] = json.loads(row["value"])
+            except json.JSONDecodeError:
+                logging.getLogger(__name__).warning(
+                    "event=invalid_job guild=%s section=%s", guild, section
+                )
+        return jobs
 
     async def audit(self, guild, actor, action, target=None, reason=None):
         await self.execute(

@@ -33,10 +33,11 @@ class Navigation(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn("dashboard", allowed)
                 self.assertNotIn("info ping", allowed)
                 self.assertNotIn("automod ignore reset", allowed)
+                ctx.command = bot.get_command("dashboard")
                 menu = Dashboard(ctx, {s: [card(s)] for s in SECTIONS})
                 select = next(c for c in menu.children if isinstance(c, discord.ui.Select))
                 select._values = ["Tickets"]
-                i = NS(response=AsyncMock(), user=user)
+                i = NS(response=AsyncMock(), user=user, guild=ctx.guild, channel=ctx.channel)
                 self.assertFalse(await menu.interaction_check(i))
                 user.guild_permissions = discord.Permissions.all()
                 self.assertTrue(await menu.interaction_check(i))
@@ -51,6 +52,9 @@ class Navigation(unittest.IsolatedAsyncioTestCase):
                 await bot.load_project()
                 self.assertTrue(matches(bot.get_command("antinuke"), "/antinuke status", "!"))
                 self.assertTrue(matches(bot.get_command("help"), "!commands", "!"))
+                self.assertTrue(matches(bot.get_command("admin setup"), ".admin setup", "?"))
+                self.assertTrue(matches(bot.get_command("level"), "/level profile", "!"))
+                self.assertTrue(matches(bot.get_command("leaderboard"), "!leaderboard", "!"))
                 self.assertFalse(matches(bot.get_command("ban"), "/antinuke status", "!"))
 
     async def test_pages_preserve_long_entries(self):

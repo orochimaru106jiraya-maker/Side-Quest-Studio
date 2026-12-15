@@ -9,10 +9,12 @@ from discord.ext.commands.view import StringView
 
 from cogs.help import details, visible
 from core.access import gated, require
+from core.permissions import invocation_source
 from core.ui import Pages, card, listing, pages, reply
 
 SECTIONS = {
     "General Settings": ("help", "info"),
+    "Community Progression": ("level", "leaderboard"),
     "Moderation": ("warn", "clear", "ban", "audit", "mute", "kick"),
     "Anti-Nuke": ("antinuke", "emergency", "whitelist"),
     "Anti-Spam": ("automod threshold", "automod toggle", "automod duration"),
@@ -28,6 +30,8 @@ SECTIONS = {
     "Notifications & Giveaways": ("setnotif", "giveaway"),
     "Voice Management": ("voice",),
     "Permissions": (
+        "admin",
+        "role setup",
         "commandrole",
         "role config",
         "role permission",
@@ -102,6 +106,14 @@ class Dashboard(Pages):
         if not i.user.guild_permissions.administrator:
             await i.response.send_message("Administrator permission required.", ephemeral=True)
             return False
+        if self.ctx.command:
+            try:
+                await self.ctx.bot.permissions.check(
+                    i.guild, i.user, i.channel, self.ctx.command, source=invocation_source(self.ctx)
+                )
+            except commands.CheckFailure as exc:
+                await i.response.send_message(str(exc), ephemeral=True)
+                return False
         return True
 
     @discord.ui.button(label="Find setting", style=discord.ButtonStyle.primary)
@@ -192,6 +204,29 @@ class Administration(commands.Cog, name="Automation"):
         self.bot = bot
 
     @gated("administrator")
+    @commands.hybrid_group(
+        invoke_without_command=True, fallback="overview", extras={"category": "Configuration"}
+    )
+    async def admin(self, ctx):
+        """Find staff permission, moderation, ticket and voice administration settings."""
+        await reply(
+            ctx,
+            embed=card(
+                "Administration",
+                "**/admin setup** · Assign moderation and management roles or check a member.\n"
+                "**/role setup** · All command, category and channel rules.\n"
+                "**/ticket setup** · Ticket staff and destination.\n"
+                "**/voice setup** · Lobby settings and private recovery.\n"
+                "**/config** · Browse server configuration.",
+            ),
+        )
+
+    @admin.command(name="setup")
+    async def admin_setup(self, ctx):
+        """Manage moderation and administration roles, reusable sets and effective command access."""
+        await self.bot.get_cog("Command Permissions").open_editor(ctx, staff=True)
+
+    @gated("administrator")
     @commands.hybrid_command(extras={"category": "Configuration"})
     async def dashboard(self, ctx):
         """Browse administration sections and find editable settings by command."""
@@ -213,7 +248,8 @@ class Administration(commands.Cog, name="Automation"):
                 entries.insert(
                     0,
                     "Choose a section, then use **Run command** to change a setting. "
-                    "Use **Permissions** for command access and **Logging** for channel destinations.",
+                    "Open **/admin setup** for staff access or **/level settings** for community XP. "
+                    "Use **Logging** for channel destinations.",
                 )
             sections[name] = pages(name, entries)
         menu = Dashboard(ctx, sections)
@@ -302,7 +338,12 @@ class Administration(commands.Cog, name="Automation"):
         if ch:
             values = {"server": g.name, "event": event, "detail": detail}
             text = re.sub(r"\{(server|event|detail)\}", lambda m: values[m[1]], cfg["message"])
-            await ch.send(text[:2000])
+            try:
+                await ch.send(text[:2000])
+            except (discord.DiscordException, OSError) as exc:
+                logging.getLogger(__name__).warning(
+                    "event=automation_send_failed guild=%s error=%s", g.id, type(exc).__name__
+                )
 
     @commands.Cog.listener()
     async def on_raw_message_delete(self, p):

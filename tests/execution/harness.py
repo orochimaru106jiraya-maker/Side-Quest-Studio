@@ -143,6 +143,10 @@ class GuildFixture:
         channel.overwrites = {}
         channel.overwrites_for.side_effect = lambda _: discord.PermissionOverwrite()
         channel.permissions_for.side_effect = lambda member: member.guild_permissions
+        if kind == discord.VoiceChannel:
+            channel.category = self.category
+            channel.category_id = self.category.id
+            channel.voice_states, channel.scheduled_events = {}, []
         if kind == discord.TextChannel:
             channel.slowmode_delay, channel.category = 0, None
             channel.history.return_value.__aiter__.return_value = []
@@ -190,6 +194,8 @@ class GuildFixture:
                 "Support",
                 status,
             )
+        if name == "voice publish":
+            await db.put(gid, "voice_lobbies", self.voice.id, {"panel": self.destination.id})
         if name in {"voice edit", "voice transfer"}:
             self.author.voice = self.target.voice = SimpleNamespace(channel=self.voice)
             await db.execute(

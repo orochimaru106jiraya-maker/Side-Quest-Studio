@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from typing import Literal
 
 import discord
@@ -63,21 +64,38 @@ class Management(commands.Cog, name="Server Management"):
     async def expiry(self):
         now = discord.utils.utcnow().timestamp()
         for guild in self.bot.guilds:
-            for key, due in (await self.bot.db.entries(guild.id, "temp_roles")).items():
-                if due > now:
-                    continue
-                async with self.bot.db.lock:
-                    current = await self.bot.db.get(guild.id, "temp_roles", key)
-                    if current != due:
-                        continue
-                    uid, rid = map(int, key.split("/"))
-                    role, member = guild.get_role(rid), guild.get_member(uid)
-                    if role and member:
-                        try:
-                            await member.remove_roles(role, reason="Temporary role expired")
-                        except discord.HTTPException:
-                            continue
-                    await self.bot.db.drop(guild.id, "temp_roles", key)
+            if guild.unavailable:
+                continue
+            for key, due in (await self.bot.db.jobs(guild.id, "temp_roles")).items():
+                try:
+                    if due <= now:
+                        await self.expire_role(guild, key, due)
+                except (discord.DiscordException, OSError, TypeError, ValueError) as exc:
+                    logging.getLogger(__name__).warning(
+                        "event=role_expiry_deferred guild=%s error=%s", guild.id, type(exc).__name__
+                    )
+
+    async def expire_role(self, guild, key, due):
+        uid, rid = map(int, key.split("/"))
+        db = self.bot.db
+        role, member = guild.get_role(rid), guild.get_member(uid)
+        try:
+            role = role or await guild.fetch_role(rid)
+            member = member or await guild.fetch_member(uid)
+        except discord.NotFound:
+            role = None
+        async with db.lock:
+            if await db.get(guild.id, "temp_roles", key) != due:
+                return
+            if role is not None:
+                if (
+                    not member
+                    or not guild.me.guild_permissions.manage_roles
+                    or not role.is_assignable()
+                ):
+                    return
+                await member.remove_roles(role, reason="Temporary role expired")
+            await db.drop(guild.id, "temp_roles", key)
 
     @expiry.before_loop
     async def before_expiry(self):

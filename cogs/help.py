@@ -21,6 +21,8 @@ def details(cmd, prefix):
         and cmd.name not in {"categories", "panel", "setup", "stats"}
     ):
         perms.append("ticket opener or staff" if cmd.name == "close" else "ticket staff")
+    if cmd.qualified_name == "admin setup":
+        perms.append("role setup and commandrole policies")
     usage = f"{prefix}{cmd.qualified_name} {cmd.signature}".strip()
     args = []
     for param in cmd.clean_params.values():
@@ -51,6 +53,8 @@ def matches(cmd, search, prefix):
     term = " ".join(
         search.strip().casefold().removeprefix("/").removeprefix(prefix.casefold()).split()
     )
+    if term in {".admin setup", ".role setup", ".config"}:
+        term = term[1:]
     candidates = [slash_path(cmd).removeprefix("/"), cmd.short_doc, category(cmd)]
     path = [*reversed(cmd.parents), cmd]
     candidates.extend(" ".join(names) for names in product(*([c.name, *c.aliases] for c in path)))

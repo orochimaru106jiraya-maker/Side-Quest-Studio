@@ -260,10 +260,22 @@ class Tickets(commands.Cog):
                             "open" if room else "failed",
                             row["id"],
                         )
-                    elif not guild.get_channel(row["channel"]):
-                        await self.bot.db.execute(
-                            "UPDATE tickets SET status='deleted' WHERE id=?", row["id"]
-                        )
+                    elif row["channel"] and not guild.get_channel(row["channel"]):
+                        try:
+                            await guild.fetch_channel(row["channel"])
+                        except discord.NotFound:
+                            await self.bot.db.execute(
+                                "UPDATE tickets SET status='deleted' WHERE id=? AND channel=?",
+                                row["id"],
+                                row["channel"],
+                            )
+                        except (discord.DiscordException, OSError) as exc:
+                            log.warning(
+                                "event=ticket_check_deferred guild=%s ticket=%s error=%s",
+                                guild.id,
+                                row["id"],
+                                type(exc).__name__,
+                            )
 
     @commands.Cog.listener()
     async def on_guild_channel_delete(self, channel):
