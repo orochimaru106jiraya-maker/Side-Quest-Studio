@@ -558,4 +558,6 @@ class VoiceMigration(unittest.IsolatedAsyncioTestCase):
                 finally:
                     await db.close()
             self.assertEqual(len(list(path.parent.glob("backups/*.db"))), 1)
-            self.assertEqual(database_health(path, allow_new=False), {"status": "ok", "version": 9})
+            self.assertEqual(
+                database_health(path, allow_new=False), {"status": "ok", "version": len(MIGRATIONS)}
+            )

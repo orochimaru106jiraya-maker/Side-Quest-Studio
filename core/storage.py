@@ -144,6 +144,26 @@ MIGRATIONS.append("""
 """)
 
 
+MIGRATIONS.append("""
+    CREATE TABLE member_progress (
+        guild INTEGER NOT NULL, member INTEGER NOT NULL,
+        chat INTEGER NOT NULL DEFAULT 0, voice INTEGER NOT NULL DEFAULT 0,
+        chat_level INTEGER NOT NULL DEFAULT 0, voice_level INTEGER NOT NULL DEFAULT 0,
+        combined_level INTEGER NOT NULL DEFAULT 0, voice_seconds INTEGER NOT NULL DEFAULT 0,
+        last_message INTEGER NOT NULL DEFAULT 0, last_chat INTEGER NOT NULL DEFAULT 0,
+        digest TEXT, PRIMARY KEY(guild,member)
+    );
+    CREATE TABLE xp_periods (
+        guild INTEGER NOT NULL, member INTEGER NOT NULL,
+        period TEXT NOT NULL CHECK(period IN ('weekly','monthly')), starts TEXT NOT NULL,
+        chat INTEGER NOT NULL, voice INTEGER NOT NULL,
+        PRIMARY KEY(guild,member,period,starts),
+        FOREIGN KEY(guild,member) REFERENCES member_progress(guild,member) ON DELETE CASCADE
+    );
+    CREATE INDEX xp_period_lookup ON xp_periods(guild,period,starts);
+""")
+
+
 class Store:
     def __init__(self, path):
         self.path = Path(path)

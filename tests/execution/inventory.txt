@@ -148,6 +148,16 @@ info uptime
 info userinfo
 info vcinfo
 kick
+leaderboard
+level
+level announce
+level chat
+level exclude
+level reset
+level reward
+level settings
+level setup
+level voice
 list
 list activedeveloper
 list admins

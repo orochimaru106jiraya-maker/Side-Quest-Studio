@@ -13,6 +13,7 @@ from core.ui import Pages, card, listing, pages, reply
 
 SECTIONS = {
     "General Settings": ("help", "info"),
+    "Community Progression": ("level", "leaderboard"),
     "Moderation": ("warn", "clear", "ban", "audit", "mute", "kick"),
     "Anti-Nuke": ("antinuke", "emergency", "whitelist"),
     "Anti-Spam": ("automod threshold", "automod toggle", "automod duration"),

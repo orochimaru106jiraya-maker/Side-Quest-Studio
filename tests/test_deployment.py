@@ -98,7 +98,7 @@ class DeploymentTests(unittest.IsolatedAsyncioTestCase):
         self.fetch.assert_awaited_once_with(guild=None)
         self.sync.assert_not_awaited()
         self.assertIn(
-            "scope=global mode=verify local_roots=77 remote_roots=0 missing=77",
+            "scope=global mode=verify local_roots=79 remote_roots=0 missing=79",
             "\n".join(logs.output),
         )
 
@@ -141,7 +141,7 @@ class DeploymentTests(unittest.IsolatedAsyncioTestCase):
         guild = discord.Object(id=TEST_GUILD)
         self.fetch.assert_awaited_once_with(guild=guild)
         self.sync.assert_awaited_once_with(guild=guild)
-        self.assertEqual(len(bot.tree.get_commands(guild=guild)), 77)
+        self.assertEqual(len(bot.tree.get_commands(guild=guild)), 79)
 
     async def test_guild_sync_refuses_application_in_another_guild(self):
         bot = await self.bot(

@@ -24,6 +24,8 @@ TABLES = set(SECTION_TABLE.values()) | {
     "command_permission_rules",
     "voice_rooms",
     "voice_operations",
+    "member_progress",
+    "xp_periods",
     "giveaways",
     "giveaway_entries",
 }
