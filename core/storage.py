@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -273,6 +274,21 @@ class Store:
                 section,
             )
         }
+
+    async def jobs(self, guild, section):
+        """Isolate broken scheduled records. Authorization settings still fail closed."""
+        table = SECTION_TABLE.get(section, "settings")
+        jobs = {}
+        for row in await self.rows(
+            f"SELECT key,value FROM {table} WHERE guild=? AND section=?", guild, section
+        ):
+            try:
+                jobs[row["key"]] = json.loads(row["value"])
+            except json.JSONDecodeError:
+                logging.getLogger(__name__).warning(
+                    "event=invalid_job guild=%s section=%s", guild, section
+                )
+        return jobs
 
     async def audit(self, guild, actor, action, target=None, reason=None):
         await self.execute(

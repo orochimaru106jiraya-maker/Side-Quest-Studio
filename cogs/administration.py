@@ -9,6 +9,7 @@ from discord.ext.commands.view import StringView
 
 from cogs.help import details, visible
 from core.access import gated, require
+from core.permissions import invocation_source
 from core.ui import Pages, card, listing, pages, reply
 
 SECTIONS = {
@@ -105,6 +106,14 @@ class Dashboard(Pages):
         if not i.user.guild_permissions.administrator:
             await i.response.send_message("Administrator permission required.", ephemeral=True)
             return False
+        if self.ctx.command:
+            try:
+                await self.ctx.bot.permissions.check(
+                    i.guild, i.user, i.channel, self.ctx.command, source=invocation_source(self.ctx)
+                )
+            except commands.CheckFailure as exc:
+                await i.response.send_message(str(exc), ephemeral=True)
+                return False
         return True
 
     @discord.ui.button(label="Find setting", style=discord.ButtonStyle.primary)
@@ -329,7 +338,12 @@ class Administration(commands.Cog, name="Automation"):
         if ch:
             values = {"server": g.name, "event": event, "detail": detail}
             text = re.sub(r"\{(server|event|detail)\}", lambda m: values[m[1]], cfg["message"])
-            await ch.send(text[:2000])
+            try:
+                await ch.send(text[:2000])
+            except (discord.DiscordException, OSError) as exc:
+                logging.getLogger(__name__).warning(
+                    "event=automation_send_failed guild=%s error=%s", g.id, type(exc).__name__
+                )
 
     @commands.Cog.listener()
     async def on_raw_message_delete(self, p):
