@@ -19,7 +19,7 @@ from core.permissions import (
     native_permissions,
     owner_recovery,
 )
-from core.ui import Owned, card, listing, reply
+from core.ui import Owned, card, confirmation, listing, reply
 
 
 def rule_text(rule):
@@ -95,6 +95,59 @@ async def menu_error(interaction, error):
     await send(message, ephemeral=True)
 
 
+def staff_capability(command):
+    return bool(
+        native_permissions(command)
+        or command.extras.get("authority")
+        or command_category(command) in {"Tickets", "Voice Management"}
+        or command.qualified_name == "info permissions"
+    )
+
+
+async def effective_access(bot, guild, member, channel, command):
+    """Evaluate real command gates without invoking any callback."""
+    lines = [f"<@{member.id}> · `{command.qualified_name}` · <#{channel.id}>"]
+    for source in ("prefix", "slash"):
+        try:
+            await bot.permissions.check(guild, member, channel, command, source=source)
+            require(
+                channel.permissions_for(member).view_channel, "Member cannot view this channel."
+            )
+        except commands.CheckFailure as exc:
+            lines.append(f"{source.title()} · Blocked · {exc}")
+        else:
+            lines.append(f"{source.title()} · Command policy passed")
+    if (command.root_parent or command).name == "ticket" and command.name in {
+        "add",
+        "remove",
+        "claim",
+        "rename",
+        "lock",
+        "unlock",
+        "transcript",
+        "reopen",
+        "close",
+        "delete",
+        "controls",
+    }:
+        from cogs.tickets import staff
+
+        row = await bot.db.one(
+            "SELECT * FROM tickets WHERE guild=? AND channel=?", guild.id, channel.id
+        )
+        eligible = row and (
+            staff(row, member) or (command.name == "close" and row["creator"] == member.id)
+        )
+        lines.append(
+            "Ticket staff or opener check · "
+            + ("Passed" if eligible else "Blocked in this channel")
+        )
+    lines.append(
+        "Execution still checks target hierarchy, bot permissions, room or ticket state and confirmations."
+    )
+    return "\n".join(lines)
+
+
 class RolePicker(discord.ui.RoleSelect):
     def __init__(self, action):
         super().__init__(placeholder=f"Choose roles to {action}", min_values=1, max_values=25)
@@ -105,12 +158,8 @@ class RolePicker(discord.ui.RoleSelect):
         await interaction.response.defer(ephemeral=True, thinking=True)
         try:
             await view.editor.guard(interaction)
-            await view.cog.apply(
-                context(interaction),
-                view.command,
-                self.action,
-                self.values,
-                source=view.editor.source,
+            await view.editor.apply_change(
+                interaction, view.command, self.action, list(self.values)
             )
         except (commands.CheckFailure, commands.UserInputError) as error:
             return await menu_error(interaction, error)
@@ -185,8 +234,17 @@ class Search(discord.ui.Modal, title="Find a command"):
 
 
 class CommandEditor(Owned):
-    def __init__(self, cog, actor_id, source=None, entry=None):
+    def __init__(self, cog, actor_id, source=None, entry=None, *, staff=False):
         super().__init__(actor_id, timeout=180)
+        self.staff = staff
+        self.title = "Administration permissions" if staff else "Command permissions"
+        self.intro = (
+            "Choose a category or individual command. Use **Check member** for this channel. "
+            "**More settings** includes reusable roles, channels and interfaces. "
+            "A role rule only restricts access. Native Discord and staff checks still apply."
+            if staff
+            else "Select a category or command to configure."
+        )
         self.cog = cog
         self.lock = asyncio.Lock()
         self.command = None
@@ -195,7 +253,12 @@ class CommandEditor(Owned):
         self.query, self.index = "", 0
         self.picker = CommandPicker()
         self.add_item(self.picker)
-        self.add_item(CategoryPicker(cog.manager.categories()))
+        categories = cog.manager.categories()
+        if staff:
+            categories = sorted(
+                {command_category(c) for c in cog.bot.walk_commands() if staff_capability(c)}
+            )
+        self.add_item(CategoryPicker(categories))
         self.update_options()
 
     async def interaction_check(self, interaction):
@@ -215,13 +278,93 @@ class CommandEditor(Owned):
         if self.entry is not None and self.entry is not self.cog.commandrole:
             await self.cog.manager.check(*context(interaction), self.entry, source=self.source)
 
+        if self.staff:
+            await self.cog.manager.check(
+                *context(interaction), self.cog.bot.get_command("role setup"), source=self.source
+            )
+
+    async def confirm(self, interaction, prompt):
+        if not self.staff:
+            return interaction
+        accepted = await confirmation(
+            self.user,
+            lambda text, **kw: interaction.followup.send(text, ephemeral=True, **kw),
+            prompt,
+        )
+        require(
+            accepted.user.id == self.user and accepted.guild_id == interaction.guild_id,
+            "Reopen your own editor.",
+        )
+        await self.guard(accepted)
+        return accepted
+
+    async def apply_change(self, interaction, command, action, roles=(), **settings):
+        selected = ", ".join(f"<@&{r.id}>" for r in roles)
+        selected += ", ".join(f"<#{cid}>" for cid in settings.get("channels", ()))
+        impact = ""
+        if isinstance(command, CategoryScope):
+            impact = " This affects the entire category, including public commands."
+        elif isinstance(command, commands.Group):
+            impact = " This also affects subcommands."
+        if action == "reset":
+            impact += " Reset clears all overrides here, including channel and interface rules."
+        accepted = await self.confirm(
+            interaction,
+            f"Confirm **{action.replace('_', ' ')}** for `{command.qualified_name}` {selected}?{impact}",
+        )
+        await self.cog.apply(
+            context(accepted), command, action, roles, source=self.source, **settings
+        )
+
+    @discord.ui.button(label="Check member", row=1)
+    async def check_member(self, interaction, button):
+        command = self.command
+        if not isinstance(command, commands.Command):
+            return await interaction.response.send_message(
+                "Choose an individual command first.", ephemeral=True
+            )
+        view = Owned(self.user, timeout=120)
+        picker = discord.ui.UserSelect(placeholder="Select a member to check")
+
+        async def check(event):
+            await event.response.defer(ephemeral=True, thinking=True)
+            try:
+                await self.guard(event)
+                await self.cog.manager.check(
+                    *context(event), self.cog.role_view, source=self.source
+                )
+                member = event.guild.get_member(picker.values[0].id)
+                require(member is not None, "Choose a current member.")
+                result = await effective_access(
+                    self.cog.bot, event.guild, member, event.channel, command
+                )
+                await event.followup.send(
+                    embed=card("Effective command access", result), ephemeral=True
+                )
+                view.stop()
+            except commands.CommandError as error:
+                await menu_error(event, error)
+
+        picker.callback = check
+        view.add_item(picker)
+        await interaction.response.send_message(
+            "Check access here without running the command.", view=view, ephemeral=True
+        )
+
     def update_options(self):
-        names = sorted(
+        matches = sorted(
             c.qualified_name
             for c in self.cog.bot.walk_commands()
-            if not c.hidden and (self.category is None or command_category(c) == self.category)
+            if not c.hidden
+            and (not self.staff or staff_capability(c))
+            and (self.category is None or command_category(c) == self.category)
+            and (
+                self.query in c.qualified_name
+                or any(self.query in alias for alias in c.aliases)
+                or self.query in c.short_doc.casefold()
+            )
         )
-        matches = [name for name in names if self.query in name]
+        self.check_member.disabled = not isinstance(self.command, commands.Command)
         start = self.index * 25
         self.picker.options = [
             discord.SelectOption(
@@ -254,7 +397,14 @@ class CommandEditor(Owned):
                 "Select a category or command. Use More settings for channels, interfaces, and reusable roles.\n\n"
                 + text
             )
-        await interaction.edit_original_response(embed=card("Command permissions", text), view=self)
+        if self.staff and isinstance(self.command, CategoryScope):
+            text = (
+                "Category changes include all commands in this category. Choose a command above for a narrower rule.\n"
+                + text
+            )
+        if self.staff and self.command is not None and not isinstance(self.command, CategoryScope):
+            text = self.command.short_doc + "\n" + text
+        await interaction.edit_original_response(embed=card(self.title, text), view=self)
 
     @discord.ui.button(label="Previous", row=1)
     async def previous(self, interaction, button):
@@ -311,7 +461,7 @@ class CommandEditor(Owned):
                     "Select a command first.", ephemeral=True
                 )
             await interaction.response.defer()
-            await self.cog.apply(context(interaction), self.command, action, source=self.source)
+            await self.apply_change(interaction, self.command, action)
             await self.refresh(interaction)
 
     @discord.ui.button(label="Reset", row=3)
@@ -352,7 +502,7 @@ class EditorLauncher(Owned):
     async def open_editor(self, interaction, button):
         if await self.editor.interaction_check(interaction):
             await interaction.response.send_message(
-                embed=card("Command permissions", "Select a category or command to configure."),
+                embed=card(self.editor.title, self.editor.intro),
                 view=self.editor,
                 ephemeral=True,
             )
@@ -429,10 +579,7 @@ class SettingsView(Owned):
             await super().on_error(interaction, error, item)
 
     async def apply(self, interaction, action, roles=(), **settings):
-        cog = self.editor.cog
-        await cog.apply(
-            context(interaction), self.command, action, roles, source=self.editor.source, **settings
-        )
+        await self.editor.apply_change(interaction, self.command, action, roles, **settings)
         await interaction.followup.send(
             "Permission settings saved. Use View to refresh the editor.", ephemeral=True
         )
@@ -502,6 +649,8 @@ class RoleSetName(discord.ui.Modal, title="Reusable role set"):
         section = "access_role_sets"
         if self.action == "remove_set":
             await interaction.response.defer(ephemeral=True, thinking=True)
+            accepted = await editor.confirm(interaction, f"Delete reusable role set `{name}`?")
+            await cog.manager.check(*context(accepted), cog.role_set, source=editor.source)
             async with db.lock:
                 removed = await db.drop(interaction.guild_id, section, name)
             await interaction.followup.send(
@@ -524,7 +673,10 @@ class RoleSetName(discord.ui.Modal, title="Reusable role set"):
 
             async def select(event):
                 await event.response.defer(ephemeral=True, thinking=True)
-                guild, user, channel = context(event)
+                accepted = await editor.confirm(
+                    event, f"Save or replace reusable role set `{name}`?"
+                )
+                guild, user, channel = context(accepted)
                 await cog.manager.check(guild, user, channel, cog.role_set, source=editor.source)
                 async with db.lock:
                     ids = cog.manager.validate_roles(guild, user, picker.values)
@@ -593,19 +745,27 @@ class CommandPermissions(commands.Cog, name="Command Permissions"):
             return await self.change(ctx, command, "add" if restricted else "remove", [role])
         await self.open_editor(ctx)
 
-    async def open_editor(self, ctx):
+    async def open_editor(self, ctx, *, staff=False):
         source = invocation_source(ctx)
         await self.manager.check(
             ctx.guild, ctx.author, ctx.channel, self.commandrole, source=source
         )
-        view = CommandEditor(self, ctx.author.id, source=source, entry=ctx.command)
+        if staff:
+            await self.manager.check(
+                ctx.guild,
+                ctx.author,
+                ctx.channel,
+                self.bot.get_command("role setup"),
+                source=source,
+            )
+        view = CommandEditor(self, ctx.author.id, source=source, entry=ctx.command, staff=staff)
         if ctx.interaction is None and not getattr(ctx, "dashboard_interaction", None):
             return await reply(
                 ctx, "Open the role and channel settings privately.", view=EditorLauncher(view)
             )
         await reply(
             ctx,
-            embed=card("Command permissions", "Select a category or command to configure."),
+            embed=card(view.title, view.intro),
             view=view,
         )
 

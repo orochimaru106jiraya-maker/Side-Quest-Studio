@@ -1,6 +1,8 @@
 activityrole
 activityrole remove
 activityrole set
+admin
+admin setup
 antibot
 antibot list
 antibot remove

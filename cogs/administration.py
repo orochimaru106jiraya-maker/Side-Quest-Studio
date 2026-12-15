@@ -29,6 +29,8 @@ SECTIONS = {
     "Notifications & Giveaways": ("setnotif", "giveaway"),
     "Voice Management": ("voice",),
     "Permissions": (
+        "admin",
+        "role setup",
         "commandrole",
         "role config",
         "role permission",
@@ -193,6 +195,29 @@ class Administration(commands.Cog, name="Automation"):
         self.bot = bot
 
     @gated("administrator")
+    @commands.hybrid_group(
+        invoke_without_command=True, fallback="overview", extras={"category": "Configuration"}
+    )
+    async def admin(self, ctx):
+        """Find staff permission, moderation, ticket and voice administration settings."""
+        await reply(
+            ctx,
+            embed=card(
+                "Administration",
+                "**/admin setup** · Assign moderation and management roles or check a member.\n"
+                "**/role setup** · All command, category and channel rules.\n"
+                "**/ticket setup** · Ticket staff and destination.\n"
+                "**/voice setup** · Lobby settings and private recovery.\n"
+                "**/config** · Browse server configuration.",
+            ),
+        )
+
+    @admin.command(name="setup")
+    async def admin_setup(self, ctx):
+        """Manage moderation and administration roles, reusable sets and effective command access."""
+        await self.bot.get_cog("Command Permissions").open_editor(ctx, staff=True)
+
+    @gated("administrator")
     @commands.hybrid_command(extras={"category": "Configuration"})
     async def dashboard(self, ctx):
         """Browse administration sections and find editable settings by command."""
@@ -214,7 +239,8 @@ class Administration(commands.Cog, name="Automation"):
                 entries.insert(
                     0,
                     "Choose a section, then use **Run command** to change a setting. "
-                    "Use **Permissions** for command access and **Logging** for channel destinations.",
+                    "Open **/admin setup** for staff access or **/level settings** for community XP. "
+                    "Use **Logging** for channel destinations.",
                 )
             sections[name] = pages(name, entries)
         menu = Dashboard(ctx, sections)

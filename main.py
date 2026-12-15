@@ -30,7 +30,7 @@ logger = logging.getLogger("cosmic")
 
 async def prefix(bot, message):
     words = message.content.casefold().split(maxsplit=2)
-    if words[:1] == [".config"] or words[:2] == [".role", "setup"]:
+    if words[:1] == [".config"] or words[:2] in ([".role", "setup"], [".admin", "setup"]):
         return "."
     if message.guild:
         return await bot.db.get(message.guild.id, "general", "prefix", bot.default_prefix)

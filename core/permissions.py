@@ -18,6 +18,8 @@ OWNER_RECOVERY = {
     "emergencyrestore",
     "emergencysituation",
     "role setup",
+    "admin",
+    "admin setup",
 }
 DEFAULT_KEY = ""
 CATEGORY_PREFIX = "category:"
