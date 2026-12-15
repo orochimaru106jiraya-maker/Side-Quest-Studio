@@ -1,4 +1,6 @@
-# Milestone 2.5 production outage and deployment readiness
+# Production outage and deployment readiness
+
+**Current release status** · [Milestone 7 release checklist](#milestone-7-release-checklist) · [Audit and offline results](FULL_BOT_AUDIT.md). Historical rollout sections describe previous revisions.
 
 ## Findings
 
@@ -107,3 +109,38 @@ Use the dedicated staging application above. Back up a schema 8 copy, migrate it
 | Remove a disposable panel message, restart, inspect and run voice publish twice. | The report flags the missing message. A deliberate publication restores it once. |
 
 Record worker SHA, guild ID, test outcome and sanitized logs. The [staff guide](VOICE_RECOVERY.md) describes ambiguous requests and recovery limits. Offline fault injection does not establish live Discord behavior.
+
+## Milestone 7 release checklist
+
+**Release decision — blocked for live staging and production.** The local candidate passed offline verification. No staging worker login, Discord installation, live command registration, production snapshot or publication has been verified. The workspace has no test application credentials, test guild ID or connected deployment host. Provision those through the host's private settings. Never send a bot token in chat. Complete staging and obtain the owner's production approval before publishing.
+
+### Candidate and database
+
+The current worker loads 18 extensions, 80 slash roots and 309 canonical paths. Compared with `29e392c`, the new roots are `admin`, `level` and `leaderboard`. Schema 10 adds `member_progress`, `xp_periods` and a lookup index. Server XP starts disabled. No new service, privileged intent or dependency is required. Use one Python 3.12 worker and a separate persistent SQLite volume in each environment. See [offline evidence](FULL_BOT_AUDIT.md#offline-verification).
+
+1. Record `git rev-parse HEAD`, verify a clean `git status --short` and review the diff from the actual deployed SHA. Build from that exact candidate. Run `python -m pip check`, `python -m compileall -q main.py core cogs tests`, `python -m unittest discover -q` and compare `python -m core.catalog` with [the command reference](COMMANDS.md). Run Ruff in the development environment.
+2. Follow [Dedicated test guild](#dedicated-test-guild) with a distinct app installed only there. Supply the test `DISCORD_TOKEN`, `EXPECTED_APPLICATION_ID`, `TEST_GUILD_ID`, `COMMAND_SYNC_MODE=guild`, `DEPLOY_REVISION` and an isolated `DATABASE_PATH`. Check test member access and bot hierarchy. A staging database must not contain production subscriptions or member records. Verify a fresh database or rehearse a migration with synthetic fixtures.
+3. Run preflight, then start the worker and complete the earlier [live checklist](#live-checklist). An older schema is expected to report a mismatch before migration. Only worker initialization migrates it. Verify `python -m core.health` reports schema 10 after startup. Review startup logs, the authenticated app and guild, all 80 roots and the absence of unintended writes. A local database check alone cannot verify Discord.
+
+### Additional staging exercises
+
+Use test accounts, temporary staff roles, disposable rooms and private channels. Record SHA, timestamps, sanitized event names and results. Stop on a failed check.
+
+| Check | Required observation |
+| --- | --- |
+| Discovery and dispatch | `!help`, `/help`, custom prefix, `.admin setup`, `/admin setup`, `!rank`, `/level profile` and `/leaderboard` respond once. Check private responses, denied access and an invalid timezone. |
+| Staff rules | Use **Check member** on ban without executing moderation. Confirm a role alone cannot pass the native gate. Save a role set, apply it, add and remove a second role, verify both interfaces, cancel an edit and reset a test rule. Verify owner recovery. |
+| Location and ticket staff | Restrict a harmless command in a test channel, compare prefix and slash decisions there and in a blocked channel and confirm a non-staff member cannot claim a disposable ticket. |
+| Chat and rewards | Use `!level setup Asia/Kolkata 10 quadratic true weekly 3` and `!level chat true 10 10 5 4 300 100`. Select a test announcement channel and an ordinary level-one role. Compare an eligible message, an immediate repeat, an edit, a command and an excluded channel. Verify threshold delivery and disabled pings. |
+| Voice | Enable `!level voice true 30 10 2 100`. Observe two eligible members for a full interval plus a sampling tick. Check no new credit while solo, deafened or AFK. Verify the same rules in a generated room. |
+| Boards | With four scoring test users, inspect Next and Previous, ties, XP and lifetime level for all tracks and periods. Verify a cancelled reset leaves the staging board unchanged. Use the automated calendar fixtures for rollover and reset isolation. |
+| Rooms | Follow the [voice staging](#milestone-6-voice-staging) and [recovery](#milestone-65-voice-recovery) procedures. Try the 16 controls only on disposable rooms, verify ownership and restart persistence and leave ordinary channels untouched. |
+| Restart | Stop gracefully, restart on the same volume and compare rules, credited XP, roles, rooms and published controls. Check no offline XP and no redundant test guild sync. Restore a staging snapshot to a fresh path, check health and review warnings. |
+
+### Production approval and rollback
+
+After staging passes, obtain the production host and service identity, authenticated deployment access, exact production revision, volume and database location, owner approval for that release and separate authority for any registration changes. Confirm the production application ID, secret presence, intents and hierarchy. Leave `TEST_GUILD_ID` unset and `COMMAND_SYNC_MODE=verify` by default.
+
+1. Record the previous release and remote command inventory. Stop the previous worker gracefully for cutover. Export a consistent snapshot to a **new** private file with `python -m core.backup export "$DATABASE_PATH" "$BACKUP_PATH"`. Keep a protected copy off the worker volume. Rehearse `python -m core.backup import "$BACKUP_PATH" "$RESTORE_PATH"` to an unused path. Check integrity, foreign keys and the prior schema using the matching revision. Retain the original database and backups.
+2. Deploy the verified SHA on the intended persistent volume. Inspect migration logs and the automatic pre-upgrade snapshot. Check health, guild and extension counts, the remote command diff, read-only prefix and slash responses, existing panels, errors and rate limits. An approved global sync is a separate operation after inventory review. Return to `verify` and recheck after propagation.
+3. If startup, data or permissions fail, stop the worker and preserve the upgraded database separately. Point the previous revision at the pre-upgrade snapshot restored to a fresh location. Never run a schema 9 worker against schema 10 or overwrite the upgraded database. Review writes made after the snapshot before accepting rollback. Recheck health, permissions, voice ownership and the remote command diff. Rolling back code does not revert Discord actions or slash registrations. Any remote correction requires review and authorization.

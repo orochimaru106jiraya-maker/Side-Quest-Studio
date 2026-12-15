@@ -37,6 +37,8 @@ Use narrow grants. The bot’s install link requests basic messaging permissions
 
 ## Configure a server
 
+Admins can use [`/admin setup` or `.admin setup`](docs/ADMINISTRATION_SETUP.md) to configure moderation roles and preview access in the current channel. [Chat and voice leveling](docs/LEVELING_SYSTEM.md) starts off. Review `/level settings`, then enable each track with `/level chat` and `/level voice`. Members can use `/level profile` and `/leaderboard`.
+
 Run `/dashboard` as an administrator. Select a section, read a command’s arguments, then use **Run command** to enter its full name and arguments in prefix syntax. The modal uses the normal converters, authorization, cooldown and confirmation path. `/help` and `!help` support category selection, pagination and search. They display commands available to the caller. The default prefix is `!`. Use `/prefix` to change it per guild.
 
 Use `/role setup` or `.role setup` to manage role assignments, category access, channel restrictions, and prefix or slash availability. The same editor is available from `/commandrole menu`. [Role and channel configuration](docs/COMMAND_PERMISSIONS.md)

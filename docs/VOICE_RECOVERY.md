@@ -1,6 +1,6 @@
 # Midnight voice recovery
 
-Applies to schema 9 and one worker per bot. See the [audit at 3496225](VOICE_RELIABILITY_AUDIT.md), [control guide](VOICE_CONTROL_PANEL.md) and [staging checklist](DEPLOYMENT_READINESS.md#milestone-65-voice-recovery).
+Applies to schemas 9 and 10 with one worker per bot. See the [audit at 3496225](VOICE_RELIABILITY_AUDIT.md), [control guide](VOICE_CONTROL_PANEL.md) and [staging checklist](DEPLOYMENT_READINESS.md#milestone-65-voice-recovery).
 
 ## Open the staff report
 
@@ -48,3 +48,9 @@ The bot restores the same 16 persistent controls on startup. It validates the pu
 One loop runs after gateway readiness every two minutes. It handles up to 20 due operations per guild per pass, with backoff of at least two and then four minutes, respecting longer Discord retry delays. Automatic retries stop at three recorded failures or immediately for ambiguous conflicts. A deeper inspection runs every 30 minutes. Cancellations leave durable work for the next worker. Keep one worker active and retain the [database backup](MIGRATION_BETWEEN_HOSTS.md).
 
 Discord provides no atomic empty-only delete or compare-and-swap permission edit. A join or external change can race the final API call. Gateway state may lag. An admission can grant access before the move fails. Check actual room access before repeating a request. Per-worker duplicate interaction IDs are bounded to the latest 2,048 executions. Expired dialogs must be reopened. Automated results use simulated Discord traffic.
+
+## Restart checks with progression
+
+Schema 10 adds XP tables alongside the schema 9 room records and operation journal. It leaves the ownership and cleanup rules intact. First inspect the room and pending operations through `/voice setup`. Separately compare `/level profile` and `/leaderboard` before and after restart. Previously credited voice seconds, XP and levels persist. The bot starts a fresh observation interval after restart or disconnect. A pending award cannot reattach a cleared session. An incomplete interval does not require a recovery operation.
+
+Use the [Milestone 7 release checklist](DEPLOYMENT_READINESS.md#milestone-7-release-checklist) for backup, rollback and isolated testing.

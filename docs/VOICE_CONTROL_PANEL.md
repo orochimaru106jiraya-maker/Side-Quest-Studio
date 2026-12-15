@@ -38,3 +38,9 @@ Run `/voice setup` without arguments and select **Inspect voice recovery** for a
 Schema 9 preserves room and lobby settings and adds a durable operation journal. Startup restores published controls and checks interrupted operations. Automatic cleanup is limited to verified, empty temporary rooms with automatic deletion enabled. Missing categories stop creation until reconfigured.
 
 [Staff recovery procedures and limitations](VOICE_RECOVERY.md) · [Deployment runbook](DEPLOYMENT_READINESS.md#milestone-65-voice-recovery)
+
+## Voice XP and staff access
+
+Milestone 7 keeps JTC and all 16 controls on the existing voice service. Use **Voice Management** in [admin setup](ADMINISTRATION_SETUP.md) to inspect command access. Keep configuring lobby staff, ownership and recovery through `/voice setup`.
+
+[Voice XP](LEVELING_SYSTEM.md) is optional and independent of room ownership. Both ordinary voice channels and temporary rooms can qualify. To keep the trigger or waiting channel out of progression, exclude each with `/level exclude`. Excluding the destination category also excludes its generated rooms. Voice XP requires eligible company and full intervals. The XP listener never creates, edits or deletes rooms.
